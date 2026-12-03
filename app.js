@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.2.0';
+const VERSAO_APP = '1.3.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -62,6 +62,7 @@ function padrao() {
       metaReserva: 0,
       alertaPct: 80,
       taxaJuros: 25,
+      guardarMensal: 0, // 0 = automático: sobra do plano de cada mês
       adega: { diario: 0, dia1: 5, env1: 0, dia2: 20, env2: 0 },
       ultimoBackup: null
     },
@@ -242,6 +243,33 @@ function adegaInfo() {
 }
 
 /* ---------- sobra prevista ---------- */
+/* ---------- plano de guardar (reserva) ---------- */
+// Quanto guardar no mês: valor fixo das configurações ou, se 0, a sobra do plano
+// (entradas do mês − limites das categorias − dívidas previstas no mês).
+function metaGuardarMes(m) {
+  const fixo = Number(S.config.guardarMensal) || 0;
+  if (fixo > 0) return fixo;
+  const ents = soma(entradasDoMes(m), x => x.e.valor);
+  return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor)));
+}
+const guardadoNoMes = m => soma(L().filter(l => l.tipo === 'reserva' && noMes(l, m)), l => l.valor);
+function planoGuardar() {
+  const atual = mesDe(hoje());
+  const ini = [mesDe(S.config.dataInicial), atual].sort()[0];
+  const meta = Number(S.config.metaReserva) || 0;
+  let acc = Number(S.config.reservaInicial) || 0, atinge = null;
+  const rd = resumoDividas(), fimDiv = rd.fim && rd.abertas ? addMes(rd.fim, 1) : atual;
+  const linhas = [];
+  for (let m = ini, n = 0; n < 48; m = addMes(m, 1), n++) {
+    const plano = metaGuardarMes(m), real = guardadoNoMes(m);
+    acc = r2(acc + (m < atual ? real : m === atual ? Math.max(real, plano) : plano));
+    if (!atinge && meta > 0 && acc >= meta) atinge = m;
+    linhas.push({ m, plano, real, acc, passado: m < atual, atual: m === atual });
+    if (m >= atual && ((atinge && m >= addMes(atinge, 2) && m >= fimDiv) || (!atinge && n >= 23))) break;
+  }
+  return { linhas, atinge, meta };
+}
+
 function sobraPrevista(m) {
   const cx = caixa();
   const ents = entradasDoMes(m);
@@ -504,7 +532,7 @@ function telaInicio() {
         <span class="mini-top">${tile(ico('cofre'), 'reserva')}<span class="small muted">Reserva</span></span>
         <span class="mid num">${pctTxt(pRes)}</span>
         <span class="bar"><i style="width:${(pRes * 100).toFixed(1)}%"></i></span>
-        <span class="small muted">meta ${R(meta)}</span>
+        <span class="small muted">mês: ${R(guardadoNoMes(m))} de ${R(metaGuardarMes(m))}</span>
       </a>
     </div>
       </div>
@@ -670,6 +698,8 @@ function telaReserva() {
   const res = reservaTotal(), meta = Number(S.config.metaReserva) || 0;
   const p = meta > 0 ? Math.min(1, res / meta) : 0;
   const sp = sobraPrevista(mesDe(hoje()));
+  const mA = mesDe(hoje()), metaMes = metaGuardarMes(mA), guardMes = guardadoNoMes(mA), faltaMes = r2(metaMes - guardMes);
+  const pg = planoGuardar();
   const movs = L().filter(l => l.tipo === 'reserva').sort((a, b) => b.data.localeCompare(a.data));
   return {
     titulo: 'Reserva',
@@ -684,10 +714,23 @@ function telaReserva() {
     </section>
     <div class="acoes2">
       <button class="btn big primary" data-a="reserva-dep">${ico('guardar')} Depositar</button>
-      <button class="btn big" data-a="reserva-ret">${ico('gasto')} Retirar</button>
+      <button class="btn big card-btn" data-a="reserva-ret">${ico('gasto')} Retirar</button>
     </div>
-    <section class="card"><div class="kv"><span class="muted">Sobra prevista deste mês</span><b class="${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
-      <p class="small muted" style="margin:4px 0 0">Depósitos saem do caixa e entram na reserva.</p></section>
+    <section class="card">
+      <div class="card-head"><h2>Guardar em ${MESES_L[Number(mA.slice(5)) - 1]}</h2>${faltaMes <= 0 && metaMes > 0 ? '<span class="tag green">meta do mês ok</span>' : ''}</div>
+      <div class="resumo-gasto"><span class="mid num">${R(guardMes)}</span><span class="muted small num">de ${R(metaMes)} planejados</span></div>
+      <div class="bar thick"><i style="width:${metaMes > 0 ? Math.min(100, guardMes / metaMes * 100).toFixed(1) : 0}%"></i></div>
+      ${faltaMes > 0 ? `<button class="btn primary full" data-a="reserva-dep" data-cent="${Math.round(faltaMes * 100)}" style="margin-top:14px">${ico('guardar')} Guardar o que falta: ${R(faltaMes)}</button>` : ''}
+      <div class="kv" style="margin-top:10px"><span class="muted">Sobra prevista do mês</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
+      <p class="small muted" style="margin:4px 0 0">${Number(S.config.guardarMensal) > 0 ? `Valor fixo de ${R(S.config.guardarMensal)}/mês (muda em Configurações › Geral).` : 'Calculado pelo plano: entradas − limites das categorias − dívidas do mês.'} Depósitos saem do caixa e entram na reserva.</p>
+    </section>
+    <section class="card">
+      <h2>Plano de guardar</h2>
+      <p style="margin:-4px 0 10px">${pg.atinge ? `No ritmo do plano, a meta de <b>${R(meta)}</b> fica completa em <b>${nomeMesLongo(pg.atinge)}</b>.` : meta > 0 ? 'No ritmo atual, a meta ainda não é atingida nos próximos 2 anos.' : 'Defina a meta em Configurações › Geral.'}</p>
+      <table class="tabela"><thead><tr><th>Mês</th><th>Guardar</th><th>Total previsto</th></tr></thead><tbody>
+      ${pg.linhas.map(x => `<tr class="${x.atual ? 'atual' : ''}"><td>${nomeMes(x.m)}${x.m === pg.atinge ? ' 🎯' : ''}</td><td class="num">${x.passado ? `${R(x.real)} <span class="muted small">guardado</span>` : R(x.plano)}</td><td>${R(x.acc)}</td></tr>`).join('')}
+      </tbody></table>
+    </section>
     <section class="card"><h2>Movimentações</h2>
       ${movs.length ? `<ul class="lista">${movs.map(itemLanc).join('')}</ul>` : '<p class="vazio">Nenhum depósito ainda. Toque em Depositar quando guardar dinheiro.</p>'}
     </section>`
@@ -870,6 +913,11 @@ function telaGeral() {
       <h2>Alertas e juros</h2>
       <div class="fgrid">${fInt('config.alertaPct', c.alertaPct, 'Barra vermelha a partir de (%)').replace('max="31"', 'max="100"')}
       ${fNum('config.taxaJuros', c.taxaJuros, 'Juros padrão (% ao mês)')}</div>
+    </section>
+    <section class="card stack">
+      <h2>Plano de guardar</h2>
+      ${fNum('config.guardarMensal', c.guardarMensal, 'Guardar por mês (R$)')}
+      <p class="small muted" style="margin:0">Deixe 0,00 para o app calcular sozinho a cada mês: entradas − limites das categorias − dívidas do mês.</p>
     </section>`
   };
 }
@@ -1153,7 +1201,7 @@ const ACOES = {
     removerLanc(el.dataset.id); salvar(); fecharSheet(); render(); toast('Lançamento excluído');
   },
 
-  'reserva-dep': () => abrirKeypad({ modo: 'dep' }),
+  'reserva-dep': el => abrirKeypad({ modo: 'dep', cent: Number(el.dataset.cent) || 0 }),
   'reserva-ret': () => abrirKeypad({ modo: 'ret' }),
 
   'notif-ativar': async () => {

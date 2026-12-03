@@ -485,3 +485,5 @@ main > * { min-width: 0; }
   .btn.primary:hover, .pill:hover { filter: brightness(1.1); }
 }
 @media (min-width: 1000px) and (prefers-reduced-motion: reduce) { #sheet { animation: none; } }
+
+.card-btn { background: var(--card); box-shadow: var(--shadow); }
