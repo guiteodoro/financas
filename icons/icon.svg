@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0f7b5f"/>
+  <path d="M256 92 L420 222 V404 a20 20 0 0 1 -20 20 H112 a20 20 0 0 1 -20 -20 V222 Z" fill="#ffffff"/>
+  <text x="256" y="370" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="150" fill="#0f7b5f">R$</text>
+</svg>
