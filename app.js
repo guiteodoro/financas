@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.4.2';
+const VERSAO_APP = '1.5.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -137,10 +137,12 @@ let primeiraVez = !localStorage.getItem(KEY);
 
 let syncTimer = null;
 function salvar() {
+  const mudou = typeof syncAntesDeSalvar === 'function' ? syncAntesDeSalvar(S) : false;
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('Não consegui salvar. Libere espaço no celular e tente de novo.'); }
   clearTimeout(syncTimer);
   syncTimer = setTimeout(sincronizarIDB, 400);
+  if (typeof syncDepoisDeSalvar === 'function') syncDepoisDeSalvar(mudou);
 }
 
 /* IndexedDB: cópia de segurança do estado + lista de lembretes para o service worker */
@@ -459,6 +461,7 @@ const IC = {
   celular: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/>',
   taca: '<path d="M7 3h10l-1 7a4 4 0 0 1-8 0zM12 14v6M8 21h8"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  sync: '<path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/>',
   chave: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>'
 };
 const ico = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
@@ -841,11 +844,12 @@ function telaMais() {
       ${item('lembretes', 'sino', 'Lembretes', 'Vencimentos e dias de separar')}
     </ul>
     <ul class="menu card">
+      ${item('sincronizar', 'sync', 'Sincronizar aparelhos', typeof syncResumo === 'function' ? syncResumo() : '')}
       ${item('backup', 'nuvem', 'Backup', 'Exportar e importar seus dados')}
       ${item('config', 'ajustes', 'Configurações', 'Valores, categorias, entradas, dívidas')}
       ${standalone ? '' : item('instalar', 'celular', 'Instalar no celular', 'Usar como aplicativo, sem internet')}
     </ul>
-    <p class="small muted" style="text-align:center">Seus dados ficam só neste aparelho. Faça backup de vez em quando.<br>Versão ${VERSAO_APP}</p>`
+    <p class="small muted" style="text-align:center">${typeof syncLigado === 'function' && syncLigado() ? 'Sincronização ligada: os dados vão trancados com a sua senha.' : 'Seus dados ficam só neste aparelho. Faça backup de vez em quando.'}<br>Versão ${VERSAO_APP}</p>`
   };
 }
 

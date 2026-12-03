@@ -15,6 +15,7 @@ Aplicativo de celular (PWA) para o controle financeiro da família. Funciona **s
 | **Mais › Reserva** | O plano em fases (reserva inicial → quitar dívidas → reserva de emergência → reserva de 6 meses + investir), quanto guardar e investir no mês, tabela mês a mês, onde deixar o dinheiro, depósitos, retiradas e investimentos. |
 | **Mais › Histórico** | Resumo de cada mês e todos os lançamentos. Toque num lançamento para **corrigir ou excluir**. |
 | **Mais › Lembretes** | Notificações e lembretes na agenda do celular (vencimentos e dias 5 e 20). |
+| **Mais › Sincronizar** | Mesmos dados no celular e no computador. Os dados vão trancados com a sua senha para um gist secreto no seu GitHub. Ligue em cada aparelho com a mesma chave do GitHub (permissão só de *gist*) e a mesma senha. |
 | **Mais › Backup** | Exporta e importa todos os dados em JSON. |
 | **Mais › Configurações** | Tudo editável: caixa, reserva, adega, categorias e limites, entradas fixas, dívidas e mês de quitação. |
 
@@ -112,6 +113,7 @@ financas-familia/
 ├── index.html            estrutura da página
 ├── styles.css            visual (tema claro e escuro automático)
 ├── app.js                toda a lógica e os dados iniciais (função padrao())
+├── sync.js               sincronização criptografada entre aparelhos (gist do GitHub)
 ├── sw.js                 funcionamento offline e lembretes em segundo plano
 ├── manifest.webmanifest  nome, ícone e cores do app instalado
 ├── icons/                ícones
