@@ -4,6 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
+const VERSAO_APP = '1.0.3';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -568,7 +569,7 @@ function telaMais() {
       ${item('config', '⚙️', 'Configurações', 'Valores, categorias, entradas, dívidas')}
       ${standalone ? '' : item('instalar', '📲', 'Instalar no celular', 'Usar como aplicativo, sem internet')}
     </ul>
-    <p class="small muted" style="text-align:center">Seus dados ficam só neste aparelho. Faça backup de vez em quando.</p>`
+    <p class="small muted" style="text-align:center">Seus dados ficam só neste aparelho. Faça backup de vez em quando.<br>Versão ${VERSAO_APP}</p>`
   };
 }
 
@@ -1247,7 +1248,16 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferr
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').then(() => {
+    const tinhaControle = !!navigator.serviceWorker.controller;
+    let recarregou = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!tinhaControle || recarregou) return;
+      recarregou = true;
+      sessionStorage.setItem('fin-atualizado', '1');
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
       if ('Notification' in window && Notification.permission === 'granted') registrarPeriodicSync();
     }).catch(e => console.warn('SW:', e));
   });
@@ -1268,6 +1278,7 @@ document.addEventListener('visibilitychange', () => {
   }
   salvar();
   render();
+  if (sessionStorage.getItem('fin-atualizado')) { sessionStorage.removeItem('fin-atualizado'); toast(`App atualizado (versão ${VERSAO_APP}) ✓`); }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
   setTimeout(() => notificarSePreciso(), 1500);
   setTimeout(() => { primeiraVez = false; }, 100);

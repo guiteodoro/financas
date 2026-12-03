@@ -1,5 +1,5 @@
 /* Service worker: deixa o app funcionando sem internet e mostra lembretes. */
-const VERSAO = 'v1.0.2'; // mude este número sempre que publicar uma atualização
+const VERSAO = 'v1.0.3'; // mude este número sempre que publicar uma atualização
 const CACHE = 'financas-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
@@ -7,7 +7,10 @@ const ARQUIVOS = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  // cache: 'reload' ignora a cópia guardada pelo navegador e busca os arquivos novos no servidor
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(ARQUIVOS.map(u =>
+    fetch(new Request(u, { cache: 'reload' })).then(r => { if (!r.ok) throw new Error(u); return c.put(u, r); })
+  ))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -18,21 +21,24 @@ self.addEventListener('activate', e => {
   );
 });
 
-/* Primeiro o que está salvo (rápido e offline); atualiza em segundo plano. */
+/* Com internet: sempre a versão mais nova do servidor. Sem internet: a cópia salva. */
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const salvo = req.mode === 'navigate'
-      ? (await cache.match('./index.html')) || (await cache.match('./'))
-      : await cache.match(req, { ignoreSearch: true });
-    const rede = fetch(req).then(r => {
-      if (r && r.ok && r.type === 'basic') cache.put(req.mode === 'navigate' ? './index.html' : req, r.clone());
+    const chave = req.mode === 'navigate' ? './index.html' : req;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4000);
+      const r = await fetch(req, { cache: 'no-cache', signal: ctrl.signal });
+      clearTimeout(t);
+      if (r && r.ok && r.type === 'basic') cache.put(chave, r.clone());
       return r;
-    }).catch(() => null);
-    if (salvo) { e.waitUntil(rede); return salvo; }
-    return (await rede) || new Response('Sem conexão', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    } catch (err) {
+      const salvo = (await cache.match(chave, { ignoreSearch: true })) || (req.mode === 'navigate' && await cache.match('./'));
+      return salvo || new Response('Sem conexão', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
   })());
 });
 
