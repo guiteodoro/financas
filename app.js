@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.4.0';
+const VERSAO_APP = '1.4.1';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -612,6 +612,68 @@ function telaInicio() {
   };
 }
 
+/* ---------- dívidas: detalhe do mês ---------- */
+function contaDividasMes(m) {
+  const p = planoMes(m);
+  const quitar = p.filter(i => i.acao === 'quitar'), juros = p.filter(i => i.acao === 'juros');
+  const ents = soma(entradasDoMes(m), valorPrevisto);
+  const orc = soma(S.categorias, c => c.limite);
+  const livre = r2(ents - orc), total = soma(p, i => i.valor);
+  return { p, quitar, juros, totQ: soma(quitar, i => i.valor), totJ: soma(juros, i => i.valor), total, ents, orc, livre, sobra: r2(livre - total) };
+}
+function detalheDividasMes(m) {
+  const c = contaDividasMes(m);
+  if (!c.p.length) return '<section class="card"><p class="vazio">Nenhuma dívida para pagar neste mês.</p></section>';
+  const letra = d => esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•');
+  const linha = i => `<li class="${i.feito ? 'feito' : ''}"><span class="letra ${i.feito ? 'ok' : ''}">${i.feito ? ico('check') : letra(i.d)}</span>
+    <span class="tx"><b>${esc(i.d.nome)}</b><span>dia ${Number(i.data.slice(8))}${i.acao === 'quitar' ? ` · valor cheio · depois não paga mais ${R(i.d.juros)}/mês` : ` · só juros (25% de ${R(i.d.valor)})`}${i.feito ? ' · pago ✓' : ''}</span></span>
+    <span class="vl">${R(i.valor)}</span></li>`;
+  // calendário do mês: entradas e pagamentos na ordem dos dias
+  const evs = [
+    ...entradasDoMes(m).filter(x => valorPrevisto(x) > 0).map(x => ({ dia: Number(x.data.slice(8)), tipo: 'ent', v: valorPrevisto(x), nome: x.e.nome })),
+    ...c.p.map(i => ({ dia: Number(i.data.slice(8)), tipo: i.acao, v: i.valor, nome: i.d.nome }))
+  ].sort((a, b) => a.dia - b.dia || (a.tipo === 'ent' ? -1 : 1));
+  const dias = [...new Set(evs.map(e => e.dia))];
+  const antesRenda = c.p.filter(i => Number(i.data.slice(8)) < 5);
+  const economia = soma(c.quitar, i => i.d.juros);
+  return `
+    <section class="card conta-mes">
+      <h2>Quanto sai em ${MESES_L[Number(m.slice(5)) - 1]}</h2>
+      <div class="kv"><span>Quitar (valor cheio) · ${c.quitar.length} ${c.quitar.length === 1 ? 'dívida' : 'dívidas'}</span><b class="num">${R(c.totQ)}</b></div>
+      <div class="kv"><span>Só juros · ${c.juros.length} ${c.juros.length === 1 ? 'dívida' : 'dívidas'}</span><b class="num">${R(c.totJ)}</b></div>
+      <div class="kv total"><span><b>Total de dívidas no mês</b></span><b class="num big2">${R(c.total)}</b></div>
+    </section>
+
+    <section class="card">
+      <h2>Cabe no orçamento?</h2>
+      <div class="kv"><span>Entradas garantidas do mês</span><b class="num pos">${R(c.ents)}</b></div>
+      <div class="kv"><span>− Gastos do orçamento (categorias)</span><b class="num">${R(c.orc)}</b></div>
+      <div class="kv"><span>= Livre para dívidas</span><b class="num">${R(c.livre)}</b></div>
+      <div class="kv"><span>− Dívidas do mês</span><b class="num">${R(c.total)}</b></div>
+      <div class="kv total"><span><b>Sobra (vai para a reserva)</b></span><b class="num ${c.sobra < 0 ? 'neg' : 'pos'}">${R(c.sobra)}</b></div>
+      <p class="small ${c.sobra < 0 ? 'neg' : 'muted'}" style="margin:8px 0 0">${c.sobra < 0
+        ? `Não cabe: faltam ${R(-c.sobra)}. Mude o mês de quitação de alguma dívida em Configurações › Dívidas.`
+        : `Cabe sem cortar nada do orçamento: você usa ${pctTxt(c.total / c.livre)} do que fica livre depois dos gastos do mês.`}</p>
+    </section>
+
+    ${c.quitar.length ? `<section class="card"><h2>Pagar inteira (quitar)</h2>
+      <p class="small muted" style="margin:-4px 0 8px">Paga o valor cheio no vencimento, no lugar dos juros. Depois disso ela acaba.</p>
+      <ul class="lista">${c.quitar.map(linha).join('')}</ul>
+      <div class="kv total"><span>Total para quitar</span><b class="num">${R(c.totQ)}</b></div>
+      <p class="small pos" style="margin:6px 0 0;font-weight:600">A partir do mês seguinte, ${R(economia)} a menos de juros todo mês.</p></section>` : ''}
+
+    ${c.juros.length ? `<section class="card"><h2>Pagar só os juros</h2>
+      <p class="small muted" style="margin:-4px 0 8px">Paga só 25% para a dívida não crescer. O valor da dívida continua o mesmo até o mês de quitar.</p>
+      <ul class="lista">${c.juros.map(linha).join('')}</ul>
+      <div class="kv total"><span>Total de juros</span><b class="num">${R(c.totJ)}</b></div></section>` : ''}
+
+    <section class="card"><h2>Dia a dia do mês</h2>
+      <ul class="agenda">${dias.map(dia => `<li><span class="ag-dia">${String(dia).padStart(2, '0')}</span><div>${evs.filter(e => e.dia === dia).map(e =>
+        `<div class="ag-l ${e.tipo}"><span>${e.tipo === 'ent' ? '↓ Entra' : e.tipo === 'quitar' ? 'Quitar' : 'Juros'} · ${esc(e.nome)}</span><b class="num">${e.tipo === 'ent' ? '+' : '−'}${R(e.v)}</b></div>`).join('')}</div></li>`).join('')}</ul>
+      ${antesRenda.length ? `<p class="small aviso-txt">⚠️ ${antesRenda.map(i => esc(i.d.nome)).join(', ')} ${antesRenda.length > 1 ? 'vencem' : 'vence'} antes do dia 5: separe ${R(soma(antesRenda, i => i.valor))} do dinheiro que entra no fim do mês anterior.</p>` : ''}
+    </section>`;
+}
+
 function telaDividas() {
   const atual = mesDe(hoje());
   const m = estadoTela.divMes || atual;
@@ -642,11 +704,13 @@ function telaDividas() {
       <div class="mid num">${R(i.valor)}</div></div>${corpo}</section>`;
   };
 
-  const linhas = mesesDoPlano().map(mm => {
-    const p = planoMes(mm);
-    const q = p.filter(i => i.acao === 'quitar').map(i => i.d.id).join(', ') || '—';
-    const ok = p.length > 0 && p.every(i => i.feito);
-    return `<tr class="${mm === m ? 'atual' : ''} ${ok ? 'ok' : ''}"><td>${nomeMes(mm)}</td><td>${esc(q)}</td><td>${R(soma(p, i => i.valor))}</td></tr>`;
+  let jurosPlano = 0;
+  const linhas = mesesDoPlano().filter(mm => mm >= atual || planoMes(mm).length).map(mm => {
+    const c = contaDividasMes(mm);
+    const q = c.quitar.map(i => String(i.d.nome).replace(/^Dívida\s*/i, '')).join(', ') || '—';
+    const ok = c.p.length > 0 && c.p.every(i => i.feito);
+    jurosPlano += c.totJ;
+    return `<tr class="clic ${mm === m ? 'atual' : ''} ${ok ? 'ok' : ''}" data-a="ir-divida" data-mes="${mm}"><td>${nomeMes(mm)}</td><td>${esc(q)}<br><span class="muted small">${R(c.totQ)}</span></td><td class="num">${R(c.totJ)}</td><td class="num"><b>${R(c.total)}</b></td><td class="num ${c.sobra < 0 ? 'neg' : 'pos'}">${R(c.sobra)}</td></tr>`;
   }).join('');
 
   return {
@@ -673,8 +737,19 @@ function telaDividas() {
       <div class="o4">
     <h2 class="sec-t">Plano de quitação</h2>
     <section class="card">
-      <table class="tabela"><thead><tr><th>Mês</th><th>Quitar</th><th>Total</th></tr></thead><tbody>${linhas}</tbody></table>
-      <p class="small muted" style="margin:8px 0 0">Quitação sempre pelo valor cheio, no vencimento, no lugar dos juros. As demais pagam só juros. Para mudar o mês de quitação: Mais › Configurações › Dívidas.</p>
+      <div class="tabela-wrap"><table class="tabela tab-res tab-div"><thead><tr><th>Mês</th><th>Quitar</th><th>Juros</th><th>Total</th><th>Sobra</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <p class="small muted" style="margin:8px 0 0">Toque num mês para ver o detalhe. <b>Total</b> = dívidas quitadas pelo valor cheio + juros das outras. <b>Sobra</b> = o que fica depois do orçamento e das dívidas (vai para a reserva). Juros pagos daqui até o fim: <b>${R(jurosPlano)}</b>.</p>
+    </section>
+    <section class="card explica">
+      <h2>Como funciona o plano</h2>
+      <ol>
+        <li>Todo mês, cada dívida em aberto paga <b>25% de juros</b>. Isso não diminui a dívida, só impede que ela cresça.</li>
+        <li>No mês de quitar, você paga o <b>valor cheio</b> no vencimento, <b>no lugar</b> dos juros (não paga os dois).</li>
+        <li>Cada dívida quitada tira os juros dela das contas dos meses seguintes. Por isso o total por mês cai com o tempo e a sobra aumenta.</li>
+        <li>O orçamento das categorias não muda: as dívidas saem só do que fica livre depois dos gastos do mês.</li>
+        <li>Entradas incertas (como as vendas) não entram na conta. Se entrarem, adiante uma quitação.</li>
+      </ol>
+      <p class="small muted" style="margin:6px 0 0">Para mudar o mês de quitação: Mais › Configurações › Dívidas.</p>
     </section>
       </div>
       <div class="o5">
@@ -696,6 +771,8 @@ function telaDividas() {
       <div class="bar thick"><i style="width:${totMes > 0 ? Math.min(100, pago / totMes * 100).toFixed(1) : 0}%"></i></div>
       <p class="small muted" style="margin:6px 0 0">Falta pagar ${R(totMes - pago)}</p>
     </section>
+    ${detalheDividasMes(m)}
+    ${plano.some(i => !i.feito) ? '<h2 class="sec-t">Marcar pagamentos</h2>' : ''}
     ${plano.filter(i => !i.feito).map(card).join('')}
     ${plano.length && plano.every(i => i.feito) ? '<section class="card aviso">Tudo pago neste mês ✓</section>' : ''}
     ${!plano.length ? '<p class="vazio">Nenhuma dívida neste mês.</p>' : ''}
