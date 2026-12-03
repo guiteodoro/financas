@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.0.5';
+const VERSAO_APP = '1.1.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -329,6 +329,7 @@ function render() {
   $('#titulo').textContent = titulo;
   document.title = `${titulo} · Finanças`;
   $('#voltar').hidden = !PAI[r];
+  document.body.dataset.tela = r;
   $('#main').innerHTML = html;
   document.querySelectorAll('.nav a').forEach(a => {
     const ativo = a.dataset.r === r || a.dataset.r === PAI[r] || a.dataset.r === PAI[PAI[r]];
@@ -338,18 +339,54 @@ function render() {
 }
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 
+/* ================= peças visuais ================= */
+const IC = {
+  gasto: '<path d="M7 17L17 7M9 7h8v8"/>',
+  entrada: '<path d="M17 7L7 17M15 17H7V9"/>',
+  guardar: '<path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  cartao: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>',
+  cofre: '<path d="M4 10a8 7 0 0 1 14.5-3.5L21 6v4l-1.5 1A8 7 0 0 1 16 16v3h-3v-2h-2v2H8v-3.5A7 7 0 0 1 4 10z"/><path d="M15 9h.01"/>',
+  grafico: '<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
+  sino: '<path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/>',
+  nuvem: '<path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7A6 6 0 0 0 6.3 12 3 3 0 0 0 7 18z"/><path d="M12 11v5m-2.5-2.5L12 16l2.5-2.5"/>',
+  ajustes: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  celular: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/>',
+  taca: '<path d="M7 3h10l-1 7a4 4 0 0 1-8 0zM12 14v6M8 21h8"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chave: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>'
+};
+const ico = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+function matiz(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
+const tile = (conteudo, chave) => `<span class="ic" style="--h:${matiz(chave)}">${conteudo}</span>`;
+function anel(p, tam = 112, esp = 11, cls = '') {
+  const r = (tam - esp) / 2, c = 2 * Math.PI * r, d = Math.max(0, Math.min(1, p)) * c;
+  return `<svg class="anel ${cls}" viewBox="0 0 ${tam} ${tam}" width="${tam}" height="${tam}" aria-hidden="true">
+    <circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="anel-bg" stroke-width="${esp}"/>
+    <circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="anel-fg" stroke-width="${esp}" stroke-linecap="round" stroke-dasharray="${d.toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 ${tam / 2} ${tam / 2})"/></svg>`;
+}
+const pctTxt = p => `${Math.round(Math.max(0, p) * 100)}%`;
+function saudacao() { const h = new Date().getHours(); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
+function dataChip(s) {
+  const d = parse(s);
+  return `<span class="datachip"><b>${s.slice(8, 10)}</b><small>${SEMANA[d.getDay()]}</small></span>`;
+}
+
 /* ================= telas ================= */
 function barraCat(c, m) {
   const lim = limiteEfetivo(c, m), g = gastoCat(c.id, m);
   const p = lim > 0 ? g / lim : (g > 0 ? 1 : 0);
   const cls = p > 1 ? 'over' : p >= S.config.alertaPct / 100 ? 'alert' : '';
-  let nota = '';
-  if (p > 1) nota = `<small>Passou ${R(g - lim)} do limite</small>`;
-  else if (cls) nota = `<small>${Math.round(p * 100)}% usado — resta ${R(lim - g)}</small>`;
-  else if (c.acumula) nota = `<small class="info">Guardado acumulado: ${R(lim - g)}</small>`;
-  return `<button class="catrow ${cls}" data-a="novo-gasto" data-cat="${esc(c.id)}" aria-label="Lançar gasto em ${esc(c.nome)}">
-    <div class="catrow-top"><span>${esc(c.icone)} ${esc(c.nome)}</span><span class="val"><b>${R(g)}</b> / ${R(lim)}</span></div>
-    <div class="bar"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></div>${nota}</button>`;
+  let nota;
+  if (p > 1) nota = `passou ${R(g - lim)}`;
+  else if (c.acumula) nota = `guardado ${R(lim - g)}`;
+  else nota = `resta ${R(lim - g)}`;
+  return `<button class="cat ${cls}" data-a="novo-gasto" data-cat="${esc(c.id)}" aria-label="Lançar gasto em ${esc(c.nome)}">
+    ${tile(esc(c.icone), c.id)}
+    <span class="cat-mid">
+      <span class="cat-l1"><b>${esc(c.nome)}</b><span class="num"><b>${R(g)}</b><small> / ${R(lim)}</small></span></span>
+      <span class="bar"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></span>
+      <small class="cat-nota">${nota}${cls ? ` · ${pctTxt(p)}` : ''}</small>
+    </span></button>`;
 }
 function itemProximo(p) {
   const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'receber' ? '<span class="tag green">entrada</span>' : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
@@ -358,9 +395,9 @@ function itemProximo(p) {
   else if (p.tipo === 'conta') attrs = `data-a="novo-gasto" data-cat="${esc(p.cat)}"`;
   else if (p.tipo === 'receber') attrs = `data-a="nova-entrada"`;
   else attrs = `data-a="ir" data-r="adega"`;
-  return `<li><button class="row" ${attrs}><span class="ic">${p.ic}</span>
+  return `<li><button class="row" ${attrs}>${dataChip(p.data)}
     <span class="tx"><b>${esc(p.titulo)}</b><span>${quando(p.data)} ${tag}</span></span>
-    <span class="vl ${p.tipo === 'receber' ? 'pos' : ''}">${R(p.valor)}</span></button></li>`;
+    <span class="vl ${p.tipo === 'receber' ? 'pos' : ''}">${p.tipo === 'receber' ? '+' : ''}${R(p.valor)}</span></button></li>`;
 }
 
 function cardContasFixas(m) {
@@ -369,15 +406,16 @@ function cardContasFixas(m) {
   const tot = soma(cs, x => x.c.limite), pago = soma(cs.filter(x => x.lanc), x => x.lanc.valor);
   const pend = cs.filter(x => !x.lanc).length;
   return `<section class="card">
-    <div class="card-head"><h2>Contas fixas do mês</h2><span class="small muted num">${pend ? `${pend} a pagar` : '✓ todas pagas'}</span></div>
-    <ul class="lista">${cs.map(x => `<li style="flex-wrap:wrap">
-      <span class="ic">${esc(x.c.icone)}</span>
-      <span class="tx"><b>${esc(x.c.nome)}</b><span>${x.data ? 'vence ' + quando(x.data) : 'sem dia definido'} · ${R(x.c.limite)}</span></span>
+    <div class="card-head"><h2>Contas fixas</h2><span class="tag ${pend ? 'warn' : 'green'}">${pend ? `${pend} a pagar` : 'todas pagas'}</span></div>
+    <div class="bar"><i style="width:${tot > 0 ? Math.min(100, pago / tot * 100).toFixed(1) : 0}%"></i></div>
+    <p class="small muted" style="margin:6px 0 4px">${R(pago)} pagos de ${R(tot)}</p>
+    <ul class="lista">${cs.map(x => `<li>
+      ${tile(esc(x.c.icone), x.c.id)}
+      <span class="tx"><b>${esc(x.c.nome)}</b><span>${x.lanc ? `pago ${dataBR(x.lanc.data)} · <button class="link inline" data-a="conta-desfazer" data-id="${x.lanc.id}">desfazer</button>` : `${x.data ? 'vence ' + quando(x.data) : 'sem dia definido'} · <button class="link inline" data-a="conta-outro" data-id="${esc(x.c.id)}">outro valor</button>`}</span></span>
       ${x.lanc
-        ? `<div class="card-head" style="width:100%;align-items:center"><span class="tag green">✓ Pago ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="conta-desfazer" data-id="${x.lanc.id}">Desfazer</button></div>`
-        : `<div class="acoes2" style="width:100%;margin:6px 0 0"><button class="btn primary" data-a="conta-paguei" data-id="${esc(x.c.id)}">Paguei ${R(x.c.limite)}</button><button class="btn" data-a="conta-outro" data-id="${esc(x.c.id)}">Outro valor</button></div>`}
+        ? `<span class="pago">${ico('check')}${R(x.lanc.valor)}</span>`
+        : `<button class="pill" data-a="conta-paguei" data-id="${esc(x.c.id)}">Paguei<b>${R(x.c.limite)}</b></button>`}
     </li>`).join('')}</ul>
-    <div class="kv" style="margin-top:6px"><span class="muted">Pago</span><b>${R(pago)} de ${R(tot)}</b></div>
   </section>`;
 }
 
@@ -392,55 +430,68 @@ function telaInicio() {
   const totGasto = soma(S.categorias, c => gastoCat(c.id, m));
   const ub = S.config.ultimoBackup;
   const precisaBackup = S.lancamentos.length >= 10 && (!ub || difDias(ub.slice(0, 10), t) > 30);
+  const pAdHoje = ad.diario > 0 ? ad.gHoje / ad.diario : 0;
+  const mesNome = MESES_L[Number(m.slice(5)) - 1];
 
   return {
-    titulo: 'Início',
+    titulo: `${saudacao()}!`,
     html: `
-    ${planoVazio() ? (temPlano()
-      ? `<section class="card aviso">Seu plano ainda não foi carregado neste aparelho.<button class="btn big primary full" data-a="abrir-plano" style="margin-top:10px">🔑 Carregar meu plano</button></section>`
-      : `<section class="card aviso">Bem-vindo! Se você tem o arquivo de backup do seu plano, importe em <a class="link" href="#backup">Mais › Backup</a>. Ou cadastre tudo em Mais › Configurações.</section>`) : ''}
-    <section class="card">
-      <div class="lbl">Saldo atual em caixa</div>
-      <div class="big ${cx < 0 ? 'neg' : ''}">${R(cx)}</div>
-      <div class="hero-sub"><span class="lbl">Guardado na reserva</span><b class="num">${R(res)}</b></div>
+    <section class="hero">
+      <div class="hero-lbl">Saldo em caixa</div>
+      <div class="hero-valor num ${cx < 0 ? 'neg' : ''}">${R(cx)}</div>
+      <div class="hero-stats">
+        <div><span>Sobra prevista</span><b class="num">${R(sp.sobra)}</b></div>
+        <div><span>Reserva</span><b class="num">${R(res)}</b></div>
+      </div>
     </section>
-    <div class="acoes2">
-      <button class="btn big gasto" data-a="novo-gasto">− Gasto</button>
-      <button class="btn big entrada" data-a="nova-entrada">+ Entrada</button>
-    </div>
+    <nav class="atalhos" aria-label="Ações rápidas">
+      <button data-a="novo-gasto"><span class="at gasto">${ico('gasto')}</span>Gasto</button>
+      <button data-a="nova-entrada"><span class="at entrada">${ico('entrada')}</span>Entrada</button>
+      <button data-a="reserva-dep"><span class="at">${ico('guardar')}</span>Guardar</button>
+      <button data-a="ir" data-r="dividas"><span class="at">${ico('cartao')}</span>Dívidas</button>
+    </nav>
+
+    ${planoVazio() ? (temPlano()
+      ? `<section class="card aviso"><b>Seu plano ainda não foi carregado neste aparelho.</b><button class="btn big primary full" data-a="abrir-plano" style="margin-top:12px">${ico('chave')} Carregar meu plano</button></section>`
+      : `<section class="card aviso">Bem-vindo! Se você tem o arquivo de backup do seu plano, importe em <a class="link" href="#backup">Mais › Backup</a>. Ou cadastre tudo em Mais › Configurações.</section>`) : ''}
 
     ${cardContasFixas(m)}
 
     <section class="card">
-      <h2>Próximos 7 dias</h2>
-      ${prox.length ? `<ul class="lista">${prox.map(itemProximo).join('')}</ul>` : '<p class="vazio">Nenhum vencimento nos próximos 7 dias.</p>'}
+      <div class="card-head"><h2>Próximos 7 dias</h2><a class="link" href="#lembretes">Ver mais</a></div>
+      ${prox.length ? `<ul class="lista">${prox.slice(0, 5).map(itemProximo).join('')}</ul>${prox.length > 5 ? `<a class="btn full" href="#lembretes" style="margin-top:8px">Ver todos (${prox.length})</a>` : ''}` : '<p class="vazio">Nenhum vencimento nos próximos 7 dias.</p>'}
     </section>
 
     <section class="card">
-      <div class="card-head"><h2>Sobra prevista em ${MESES_L[Number(m.slice(5)) - 1]}</h2></div>
-      <div class="mid ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</div>
-      <p class="small muted" style="margin:6px 0 0">Caixa ${R(sp.cx)} + a receber ${R(sp.aReceber)} − gastos previstos ${R(sp.gastosRest)} − dívidas do mês ${R(sp.divPend)}. Pelo plano do mês: ${R(sp.planejada)}.</p>
+      <div class="card-head"><h2>Gastos de ${mesNome}</h2><span class="small muted num">${pctTxt(totLim ? totGasto / totLim : 0)} usado</span></div>
+      <div class="resumo-gasto"><span class="mid num">${R(totGasto)}</span><span class="muted small num">de ${R(totLim)}</span></div>
+      <div class="bar thick"><i style="width:${totLim ? Math.min(100, totGasto / totLim * 100).toFixed(1) : 0}%"></i></div>
+      <div class="cats">${S.categorias.map(c => barraCat(c, m)).join('')}</div>
+      <p class="small muted" style="margin:4px 0 0;text-align:center">Toque numa categoria para lançar um gasto nela</p>
     </section>
 
-    <section class="card">
-      <div class="card-head"><h2>Gastos do mês</h2><span class="small muted num">${R(totGasto)} / ${R(totLim)}</span></div>
-      ${S.categorias.map(c => barraCat(c, m)).join('')}
-      <p class="small muted" style="margin:8px 0 0">Toque numa categoria para lançar um gasto nela.</p>
-    </section>
+    <div class="grid2 mini">
+      <a class="card mini-card" href="#adega">
+        <span class="mini-top">${tile(ico('taca'), 'adega')}<span class="small muted">Adega hoje</span></span>
+        <span class="mid num ${ad.restaHoje < 0 ? 'neg' : ''}">${R(ad.restaHoje)}</span>
+        <span class="bar ${pAdHoje >= S.config.alertaPct / 100 ? 'red' : ''}"><i style="width:${Math.min(100, pAdHoje * 100).toFixed(1)}%"></i></span>
+        <span class="small muted">mês: resta ${R(ad.restaMes)}</span>
+      </a>
+      <a class="card mini-card" href="#reserva">
+        <span class="mini-top">${tile(ico('cofre'), 'reserva')}<span class="small muted">Reserva</span></span>
+        <span class="mid num">${pctTxt(pRes)}</span>
+        <span class="bar"><i style="width:${(pRes * 100).toFixed(1)}%"></i></span>
+        <span class="small muted">meta ${R(meta)}</span>
+      </a>
+    </div>
 
     <section class="card">
-      <div class="card-head"><h2>Adega</h2><a class="link" href="#adega">Ver</a></div>
-      <div class="grid2">
-        <div><div class="lbl">Resta hoje</div><div class="mid ${ad.restaHoje < 0 ? 'neg' : ''}">${R(ad.restaHoje)}</div></div>
-        <div><div class="lbl">Resta no mês</div><div class="mid ${ad.restaMes < 0 ? 'neg' : ''}">${R(ad.restaMes)}</div></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Reserva</h2><a class="link" href="#reserva">Ver</a></div>
-      <div class="card-head"><span class="mid">${R(res)}</span><span class="muted small">meta ${R(meta)}</span></div>
-      <div class="bar thick"><i style="width:${(pRes * 100).toFixed(1)}%"></i></div>
-      <p class="small muted" style="margin:6px 0 0">${Math.round(pRes * 100)}% da meta</p>
+      <h2>Previsão de ${mesNome}</h2>
+      <div class="kv"><span class="muted">Caixa agora</span><b class="num">${R(sp.cx)}</b></div>
+      <div class="kv"><span class="muted">+ Ainda a receber</span><b class="num pos">${R(sp.aReceber)}</b></div>
+      <div class="kv"><span class="muted">− Gastos previstos</span><b class="num">${R(sp.gastosRest)}</b></div>
+      <div class="kv"><span class="muted">− Dívidas do mês</span><b class="num">${R(sp.divPend)}</b></div>
+      <div class="kv total"><span>Sobra prevista</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
     </section>
 
     ${precisaBackup ? `<section class="card aviso">Faz tempo que você não salva um backup. <a class="link" href="#backup">Fazer backup agora</a></section>` : ''}
@@ -460,12 +511,12 @@ function telaDividas() {
   const card = i => {
     const d = i.d;
     const tag = i.acao === 'quitar'
-      ? `<span class="tag ${i.atrasada ? 'red' : 'green'}">${i.atrasada ? 'QUITAR (atrasada)' : 'QUITAR'}</span>`
+      ? `<span class="tag ${i.atrasada ? 'red' : 'green'}">${i.atrasada ? 'Quitar · atrasada' : 'Quitar este mês'}</span>`
       : '<span class="tag">só juros</span>';
     let corpo;
     if (i.feito) {
       const txt = i.acao === 'quitar' ? `✓ Quitada em ${dataBR(d.quitadaEm)}` : (d.jurosPagos[m] === 'pre' ? '✓ Juros já pagos' : '✓ Juros pagos');
-      corpo = `<div class="card-head" style="margin-top:8px"><b class="pos">${txt}</b><button class="link" data-a="div-desfazer" data-id="${d.id}" data-acao="${i.acao}" data-mes="${m}">Desfazer</button></div>`;
+      corpo = `<div class="card-head feito-linha"><b class="pos">${txt}</b><button class="link" data-a="div-desfazer" data-id="${d.id}" data-acao="${i.acao}" data-mes="${m}">Desfazer</button></div>`;
     } else {
       const jurosPri = i.acao === 'juros';
       corpo = `<div class="acoes2">
@@ -474,7 +525,7 @@ function telaDividas() {
       </div>`;
     }
     return `<section class="card divitem ${i.acao} ${i.feito ? 'feito' : ''} ${i.atrasada ? 'atrasada' : ''}">
-      <div class="top-l"><div><h3>${esc(d.nome)} ${tag}</h3><span class="muted small">vence ${quando(i.data)}${d.obs ? ' · ' + esc(d.obs) : ''}</span></div>
+      <div class="top-l"><span class="letra">${esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•')}</span><div class="top-tx"><h3>${esc(d.nome)}</h3><span class="muted small">vence ${quando(i.data)}${d.obs ? ' · ' + esc(d.obs) : ''}</span><div>${tag}</div></div>
       <div class="mid num">${R(i.valor)}</div></div>${corpo}</section>`;
   };
 
@@ -488,16 +539,18 @@ function telaDividas() {
   return {
     titulo: 'Dívidas',
     html: `
-    <section class="card">
-      <div class="grid2">
-        <div><div class="lbl">Já quitado</div><div class="mid pos">${R(rs.quitado)}</div></div>
-        <div><div class="lbl">Falta quitar</div><div class="mid">${R(rs.falta)}</div></div>
+    <section class="card resumo-anel">
+      <div class="anel-box">${anel(pQuit)}<div class="anel-txt"><b>${pctTxt(pQuit)}</b><small>quitado</small></div></div>
+      <div class="anel-info">
+        <div><span class="small muted">Já quitado</span><b class="num pos">${R(rs.quitado)}</b></div>
+        <div><span class="small muted">Falta quitar</span><b class="num">${R(rs.falta)}</b></div>
+        <div><span class="small muted">Término previsto</span><b>${rs.abertas === 0 ? 'Tudo quitado! 🎉' : rs.fim ? nomeMesLongo(rs.fim) : 'sem previsão'}</b></div>
       </div>
-      <div class="bar thick"><i style="width:${(pQuit * 100).toFixed(1)}%"></i></div>
-      <div class="kv" style="margin-top:10px"><span class="muted">Término previsto</span><b>${rs.abertas === 0 ? 'Tudo quitado! 🎉' : rs.fim ? nomeMesLongo(rs.fim) : 'sem previsão'}</b></div>
-      <div class="kv"><span class="muted">Dívidas em aberto</span><b>${rs.abertas} de ${S.dividas.length}</b></div>
-      <div class="kv"><span class="muted">Juros por mês hoje</span><b>${R(rs.jurosMes)}</b></div>
     </section>
+    <div class="grid2 chips2">
+      <div class="card stat"><span class="small muted">Em aberto</span><b>${rs.abertas} de ${S.dividas.length}</b></div>
+      <div class="card stat"><span class="small muted">Juros/mês hoje</span><b class="num">${R(rs.jurosMes)}</b></div>
+    </div>
 
     <div class="mesnav">
       <button data-a="div-mes" data-d="-1" aria-label="Mês anterior">‹</button>
@@ -505,11 +558,17 @@ function telaDividas() {
       <button data-a="div-mes" data-d="1" aria-label="Próximo mês">›</button>
     </div>
     <section class="card">
-      <div class="kv"><span class="muted">Total do mês</span><b>${R(totMes)}</b></div>
-      <div class="kv"><span class="muted">Já pago</span><b class="pos">${R(pago)}</b></div>
-      <div class="kv"><span class="muted">Falta pagar</span><b>${R(totMes - pago)}</b></div>
+      <div class="card-head"><span class="muted">Pago no mês</span><span class="num"><b>${R(pago)}</b> <span class="muted small">de ${R(totMes)}</span></span></div>
+      <div class="bar thick"><i style="width:${totMes > 0 ? Math.min(100, pago / totMes * 100).toFixed(1) : 0}%"></i></div>
+      <p class="small muted" style="margin:6px 0 0">Falta pagar ${R(totMes - pago)}</p>
     </section>
-    ${plano.length ? plano.map(card).join('') : '<p class="vazio">Nenhuma dívida neste mês.</p>'}
+    ${plano.filter(i => !i.feito).map(card).join('')}
+    ${plano.length && plano.every(i => i.feito) ? '<section class="card aviso">Tudo pago neste mês ✓</section>' : ''}
+    ${!plano.length ? '<p class="vazio">Nenhuma dívida neste mês.</p>' : ''}
+    ${plano.some(i => i.feito) ? `<section class="card"><h2>Pagas neste mês</h2><ul class="lista">${plano.filter(i => i.feito).map(i => {
+      const d = i.d, txt = i.acao === 'quitar' ? `quitada ${dataBR(d.quitadaEm)}` : (d.jurosPagos[m] === 'pre' ? 'juros já pagos' : 'juros pagos');
+      return `<li><span class="letra ok">${ico('check')}</span><span class="tx"><b>${esc(d.nome)}</b><span>${txt} · <button class="link inline" data-a="div-desfazer" data-id="${d.id}" data-acao="${i.acao}" data-mes="${m}">desfazer</button></span></span><span class="vl">${R(i.valor)}</span></li>`;
+    }).join('')}</ul></section>` : ''}
 
     <h2 class="sec-t">Plano de quitação</h2>
     <section class="card">
@@ -518,7 +577,7 @@ function telaDividas() {
     </section>
 
     <h2 class="sec-t">Todas as dívidas</h2>
-    <section class="card"><ul class="lista">${S.dividas.map(d => `<li><span class="ic">${d.quitadaEm ? '✅' : '💳'}</span>
+    <section class="card"><ul class="lista">${S.dividas.map(d => `<li><span class="letra ${d.quitadaEm ? 'ok' : ''}">${d.quitadaEm ? ico('check') : esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•')}</span>
       <span class="tx"><b>${esc(d.nome)}</b><span>dia ${d.dia} · juros ${R(d.juros)} · ${d.quitadaEm ? 'quitada em ' + dataBRLonga(d.quitadaEm) : d.quitarEm ? 'quitar em ' + nomeMes(d.quitarEm) : 'sem data de quitação'}</span></span>
       <span class="vl">${R(d.valor)}</span></li>`).join('')}</ul></section>
     `
@@ -533,13 +592,15 @@ function telaAdega() {
   return {
     titulo: 'Adega',
     html: `
-    <section class="card">
-      <div class="lbl">Ainda pode gastar hoje</div>
-      <div class="big ${a.restaHoje < 0 ? 'neg' : ''}">${R(a.restaHoje)}</div>
-      <div class="bar thick ${cls(a.gHoje, a.diario)}"><i style="width:${pct(a.gHoje, a.diario)}%"></i></div>
-      <p class="small muted" style="margin:6px 0 0">Gasto hoje ${R(a.gHoje)} de ${R(a.diario)} por dia${a.restaHoje < 0 ? ' — <b class="neg">passou do limite de hoje</b>' : ''}</p>
+    <section class="card resumo-anel">
+      <div class="anel-box">${anel(a.diario > 0 ? a.gHoje / a.diario : 0, 112, 11, cls(a.gHoje, a.diario))}<div class="anel-txt"><b>${pct(a.gHoje, a.diario).toFixed(0)}%</b><small>usado hoje</small></div></div>
+      <div class="anel-info">
+        <div><span class="small muted">Ainda pode gastar hoje</span><b class="num big2 ${a.restaHoje < 0 ? 'neg' : ''}">${R(a.restaHoje)}</b></div>
+        <div><span class="small muted">Gasto hoje</span><b class="num">${R(a.gHoje)} <span class="muted small">de ${R(a.diario)}</span></b></div>
+      </div>
     </section>
-    <button class="btn big primary full" data-a="novo-gasto" data-cat="adega" style="margin-bottom:12px">🍷 Lançar gasto na adega</button>
+    ${a.restaHoje < 0 ? '<section class="card alerta">Passou do limite de hoje. Amanhã o limite volta.</section>' : ''}
+    <button class="btn big primary full" data-a="novo-gasto" data-cat="adega" style="margin-bottom:12px">${ico('taca')} Lançar gasto na adega</button>
     <section class="card">
       <h2>${a.env.nome} (${dataBR(a.env.ini)} a ${dataBR(a.env.fim)})</h2>
       <div class="card-head"><span class="mid ${a.env.resta < 0 ? 'neg' : ''}">${R(a.env.resta)}</span><span class="muted small">de ${R(a.env.valor)}</span></div>
@@ -560,16 +621,18 @@ function telaAdega() {
 
 function telaMais() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const item = (href, ic, t, s) => `<li><a href="#${href}"><span class="ic">${ic}</span><span>${t}<small>${s}</small></span><span class="chev">›</span></a></li>`;
+  const item = (href, ic, t, s) => `<li><a href="#${href}">${tile(ico(ic), href)}<span class="menu-tx">${t}<small>${s}</small></span><span class="chev">›</span></a></li>`;
   return {
     titulo: 'Mais',
-    html: `<ul class="menu">
-      ${item('reserva', '🏦', 'Reserva', `${R(reservaTotal())} de ${R(S.config.metaReserva)}`)}
-      ${item('historico', '📊', 'Histórico mensal', 'Entradas, gastos e lançamentos por mês')}
-      ${item('lembretes', '🔔', 'Lembretes e notificações', 'Vencimentos e dias 5 e 20')}
-      ${item('backup', '💾', 'Backup', 'Exportar e importar seus dados')}
-      ${item('config', '⚙️', 'Configurações', 'Valores, categorias, entradas, dívidas')}
-      ${standalone ? '' : item('instalar', '📲', 'Instalar no celular', 'Usar como aplicativo, sem internet')}
+    html: `<ul class="menu card">
+      ${item('reserva', 'cofre', 'Reserva', `${R(reservaTotal())} de ${R(S.config.metaReserva)}`)}
+      ${item('historico', 'grafico', 'Histórico mensal', 'Entradas, gastos e lançamentos')}
+      ${item('lembretes', 'sino', 'Lembretes', 'Vencimentos e dias de separar')}
+    </ul>
+    <ul class="menu card">
+      ${item('backup', 'nuvem', 'Backup', 'Exportar e importar seus dados')}
+      ${item('config', 'ajustes', 'Configurações', 'Valores, categorias, entradas, dívidas')}
+      ${standalone ? '' : item('instalar', 'celular', 'Instalar no celular', 'Usar como aplicativo, sem internet')}
     </ul>
     <p class="small muted" style="text-align:center">Seus dados ficam só neste aparelho. Faça backup de vez em quando.<br>Versão ${VERSAO_APP}</p>`
   };
@@ -583,17 +646,17 @@ function telaReserva() {
   return {
     titulo: 'Reserva',
     html: `
-    <section class="card">
-      <div class="lbl">Total guardado</div>
-      <div class="big">${R(res)}</div>
-      <div class="bar thick"><i style="width:${(p * 100).toFixed(1)}%"></i></div>
-      <div class="kv" style="margin-top:10px"><span class="muted">Meta (2 meses de despesas)</span><b>${R(meta)}</b></div>
-      <div class="kv"><span class="muted">Falta</span><b>${R(Math.max(0, meta - res))}</b></div>
-      <div class="kv"><span class="muted">Progresso</span><b>${Math.round(p * 100)}%</b></div>
+    <section class="card resumo-anel">
+      <div class="anel-box">${anel(p)}<div class="anel-txt"><b>${pctTxt(p)}</b><small>da meta</small></div></div>
+      <div class="anel-info">
+        <div><span class="small muted">Total guardado</span><b class="num big2">${R(res)}</b></div>
+        <div><span class="small muted">Meta</span><b class="num">${R(meta)}</b></div>
+        <div><span class="small muted">Falta</span><b class="num">${R(Math.max(0, meta - res))}</b></div>
+      </div>
     </section>
     <div class="acoes2">
-      <button class="btn big primary" data-a="reserva-dep">Depositar</button>
-      <button class="btn big" data-a="reserva-ret">Retirar</button>
+      <button class="btn big primary" data-a="reserva-dep">${ico('guardar')} Depositar</button>
+      <button class="btn big" data-a="reserva-ret">${ico('gasto')} Retirar</button>
     </div>
     <section class="card"><div class="kv"><span class="muted">Sobra prevista deste mês</span><b class="${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
       <p class="small muted" style="margin:4px 0 0">Depósitos saem do caixa e entram na reserva.</p></section>
@@ -620,7 +683,7 @@ function itemLanc(l) {
     else { titulo = 'Ajuste de caixa'; sinal = l.valor >= 0 ? '+' : '−'; }
   }
   const sub = [quando(l.data), l.tipo === 'gasto' || l.tipo === 'reserva' || l.tipo === 'ajuste' ? l.obs : ''].filter(Boolean).map(esc).join(' · ');
-  return `<li><button class="row" data-a="editar" data-id="${l.id}"><span class="ic">${ic}</span>
+  return `<li><button class="row" data-a="editar" data-id="${l.id}">${tile(ic, l.tipo === 'gasto' ? l.cat : l.tipo)}
     <span class="tx"><b>${esc(titulo)}</b><span>${sub}</span></span>
     <span class="vl ${cls}">${sinal}${R(Math.abs(l.valor))}</span></button></li>`;
 }
@@ -737,10 +800,10 @@ function telaInstalar() {
 
 /* ---------- configurações ---------- */
 function telaConfig() {
-  const item = (href, ic, t, s) => `<li><a href="#${href}"><span class="ic">${ic}</span><span>${t}<small>${s}</small></span><span class="chev">›</span></a></li>`;
+  const item = (href, ic, t, s) => `<li><a href="#${href}">${tile(ic, href)}<span class="menu-tx">${t}<small>${s}</small></span><span class="chev">›</span></a></li>`;
   return {
     titulo: 'Configurações',
-    html: `<ul class="menu">
+    html: `<ul class="menu card">
       ${item('geral', '🔧', 'Geral', 'Caixa, reserva, adega, alertas')}
       ${item('categorias', '🏷️', 'Categorias e limites', `${S.categorias.length} categorias · ${R(soma(S.categorias, c => c.limite))}/mês`)}
       ${item('cfg-entradas', '💵', 'Entradas fixas', `${R(soma(S.entradas.filter(e => !e.mes), e => e.valor))}/mês`)}
@@ -853,7 +916,7 @@ const TELAS = {
 let ultimoFoco = null;
 function abrirSheet(html) {
   if ($('#sheet').hidden) ultimoFoco = document.activeElement;
-  $('#sheet').innerHTML = html;
+  $('#sheet').innerHTML = '<div class="grab" aria-hidden="true"></div>' + html;
   $('#sheet').hidden = false;
   $('#sheet-bg').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -947,7 +1010,7 @@ function abrirEntradas() {
   abrirSheet(`
     <div class="sheet-head"><h2>Entradas de ${MESES_L[Number(m.slice(5)) - 1]}</h2><button class="x" data-a="fechar" aria-label="Fechar">✕</button></div>
     <p class="muted" style="margin:0 0 8px">Recebido ${R(rec)} de ${R(tot)} previstos</p>
-    <ul class="lista">${ents.map(x => `<li style="flex-wrap:wrap">
+    <ul class="lista">${ents.map(x => `<li style="flex-wrap:wrap">${tile('💵', x.e.id)}
       <span class="tx"><b>${esc(x.e.nome)}</b><span>dia ${x.e.dia} · ${R(x.e.valor)}${x.e.obs ? ' · ' + esc(x.e.obs) : ''}</span></span>
       ${x.lanc
         ? `<div class="card-head" style="width:100%;align-items:center"><span class="tag green">✓ ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="ent-desfazer" data-id="${x.lanc.id}">Desfazer</button></div>`
