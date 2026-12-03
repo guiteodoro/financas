@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.3.0';
+const VERSAO_APP = '1.3.1';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -91,6 +91,8 @@ function migrar(s) {
   s.dividas.forEach(d => { d.jurosPagos = d.jurosPagos || {}; });
   const FIXAS = ['cuidadora', 'energia', 'agua', 'celular'];
   s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
+  // entradas extras de um mês só (ex.: vendas) não são garantidas: só contam quando recebidas
+  s.entradas.forEach(e => { if (e.incerta === undefined) e.incerta = !!e.mes; });
   s.versao = 1;
   return s;
 }
@@ -160,6 +162,8 @@ function limiteEfetivo(c, m) {
   return r2((Number(c.limite) || 0) * (meses + 1) - gastoAntes);
 }
 
+// valor que entra nas previsões: o recebido, ou o previsto se for garantida (incerta = 0 até receber)
+const valorPrevisto = x => x.lanc ? x.lanc.valor : (x.e.incerta ? 0 : Number(x.e.valor) || 0);
 function entradasDoMes(m) {
   return S.entradas
     .filter(e => !e.mes || e.mes === m)
@@ -249,7 +253,7 @@ function adegaInfo() {
 function metaGuardarMes(m) {
   const fixo = Number(S.config.guardarMensal) || 0;
   if (fixo > 0) return fixo;
-  const ents = soma(entradasDoMes(m), x => x.e.valor);
+  const ents = soma(entradasDoMes(m), valorPrevisto);
   return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor)));
 }
 const guardadoNoMes = m => soma(L().filter(l => l.tipo === 'reserva' && noMes(l, m)), l => l.valor);
@@ -273,12 +277,12 @@ function planoGuardar() {
 function sobraPrevista(m) {
   const cx = caixa();
   const ents = entradasDoMes(m);
-  const aReceber = soma(ents.filter(x => !x.lanc), x => x.e.valor);
+  const aReceber = soma(ents.filter(x => !x.lanc), valorPrevisto);
   let gastosRest = 0;
   for (const c of S.categorias) gastosRest += Math.max(0, limiteEfetivo(c, m) - gastoCat(c.id, m));
   const plano = planoMes(m);
   const divPend = soma(plano.filter(i => !i.feito), i => i.valor);
-  const planejada = r2(soma(ents, x => x.e.valor) - soma(S.categorias, c => c.limite) - soma(plano, i => i.valor));
+  const planejada = r2(soma(ents, valorPrevisto) - soma(S.categorias, c => c.limite) - soma(plano, i => i.valor));
   return { sobra: r2(cx + aReceber - gastosRest - divPend), cx, aReceber, gastosRest: r2(gastosRest), divPend, planejada };
 }
 
@@ -310,7 +314,7 @@ function proximos(dias = 7) {
       if (data >= t && data <= fim) out.push({ data, tipo: 'separar', ic: '✉️', valor: v, titulo: 'Separar dinheiro (envelope da adega e contas)' });
     }
     for (const x of entradasDoMes(m)) {
-      if (!x.lanc && x.data >= t && x.data <= fim) out.push({ data: x.data, tipo: 'receber', ic: '💵', valor: x.e.valor, titulo: `Receber: ${x.e.nome}`, id: x.e.id, mes: m });
+      if (!x.lanc && x.data >= t && x.data <= fim) out.push({ data: x.data, tipo: 'receber', ic: '💵', valor: x.e.valor, titulo: `${x.e.incerta ? 'Talvez receber' : 'Receber'}: ${x.e.nome}`, id: x.e.id, mes: m, incerta: !!x.e.incerta });
     }
   }
   return out.sort((a, b) => a.data.localeCompare(b.data) || (a.tipo === 'receber') - (b.tipo === 'receber'));
@@ -417,7 +421,7 @@ function barraCat(c, m) {
     </span></button>`;
 }
 function itemProximo(p) {
-  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'receber' ? '<span class="tag green">entrada</span>' : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
+  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'receber' ? (p.incerta ? '<span class="tag warn">incerta</span>' : '<span class="tag green">entrada</span>') : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
   let attrs = '';
   if (p.tipo === 'divida') attrs = `data-a="ir-divida" data-mes="${p.mes}"`;
   else if (p.tipo === 'conta') attrs = `data-a="novo-gasto" data-cat="${esc(p.cat)}"`;
@@ -952,6 +956,7 @@ function telaCfgEntradas() {
       <div class="fgrid">${fInt(`entradas.${i}.dia`, e.dia, 'Dia')}${fNum(`entradas.${i}.valor`, e.valor, 'Valor (R$)')}</div>
       <div class="fgrid"><label class="fld">Só no mês (opcional)<input class="in" type="month" data-bind="entradas.${i}.mes" data-null="1" value="${esc(e.mes || '')}"></label>
       ${fTxt(`entradas.${i}.obs`, e.obs || '', 'Observação')}</div>
+      <label class="chk"><input type="checkbox" data-bind="entradas.${i}.incerta" data-t="bool" ${e.incerta ? 'checked' : ''}> Incerta (só conta quando receber)</label>
       <div class="rodape"><span></span><button class="link danger" data-a="del-item" data-list="entradas" data-i="${i}">Remover</button></div>
     </div>`).join('')}
     </section>
@@ -1083,12 +1088,12 @@ function salvarKP(cat) {
 function abrirEntradas() {
   const m = mesDe(hoje());
   const ents = entradasDoMes(m);
-  const tot = soma(ents, x => x.e.valor), rec = soma(ents.filter(x => x.lanc), x => x.lanc.valor);
+  const tot = soma(ents.filter(x => !x.e.incerta), x => x.e.valor), rec = soma(ents.filter(x => x.lanc), x => x.lanc.valor);
   abrirSheet(`
     <div class="sheet-head"><h2>Entradas de ${MESES_L[Number(m.slice(5)) - 1]}</h2><button class="x" data-a="fechar" aria-label="Fechar">✕</button></div>
     <p class="muted" style="margin:0 0 8px">Recebido ${R(rec)} de ${R(tot)} previstos</p>
     <ul class="lista">${ents.map(x => `<li style="flex-wrap:wrap">${tile('💵', x.e.id)}
-      <span class="tx"><b>${esc(x.e.nome)}</b><span>dia ${x.e.dia} · ${R(x.e.valor)}${x.e.obs ? ' · ' + esc(x.e.obs) : ''}</span></span>
+      <span class="tx"><b>${esc(x.e.nome)}${x.e.incerta ? ' <span class="tag warn">incerta</span>' : ''}</b><span>dia ${x.e.dia} · ${R(x.e.valor)}${x.e.obs ? ' · ' + esc(x.e.obs) : ''}</span></span>
       ${x.lanc
         ? `<div class="card-head" style="width:100%;align-items:center"><span class="tag green">✓ ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="ent-desfazer" data-id="${x.lanc.id}">Desfazer</button></div>`
         : `<div class="acoes2" style="width:100%;margin:6px 0 0"><button class="btn primary" data-a="ent-receber" data-id="${esc(x.e.id)}">Recebido</button><button class="btn" data-a="ent-outro" data-id="${esc(x.e.id)}">Outro valor</button></div>`}
