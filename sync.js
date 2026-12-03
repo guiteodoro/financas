@@ -208,6 +208,7 @@ async function sincronizar(manual) {
       }
     }
     syncEstado.cofres = lista.length;
+    if (!syncCfg.login) { try { const u = await gh('/user'); syncCfg.login = u && u.login; salvarSyncCfg(); } catch (e) { } }
     // junta com o estado ATUAL (sem await entre juntar e aplicar)
     const junto = remoto ? mesclar(S, remoto) : S;
     if (remoto && assinatura(junto) !== assinatura(S)) {
@@ -275,8 +276,14 @@ function telaSync() {
         <div class="kv"><span class="muted">Cofre</span><b>${syncCfg.gistId ? syncCfg.gistId.slice(0, 6).toUpperCase() : 'ainda não criado'}</b></div>
         <div class="kv"><span class="muted">Lançamentos neste aparelho</span><b>${S.lancamentos.length}</b></div>
         <div class="kv"><span class="muted">Última sincronização</span><b>${syncEstado.ultimo ? horaBR(syncEstado.ultimo) : 'nunca'}</b></div>
+        <div class="kv"><span class="muted">Conta do GitHub</span><b>${syncCfg.login ? esc(syncCfg.login) : '...'}</b></div>
         <div class="kv"><span class="muted">Versão do app</span><b>${VERSAO_APP}</b></div>
-        <p class="small muted" style="margin:8px 0 0">O código do cofre tem que ser o mesmo nos dois aparelhos.</p>
+        <p class="small muted" style="margin:8px 0 0">A conta e o código do cofre têm que ser iguais nos dois aparelhos.</p>
+      </section>
+      <section class="card">
+        <h2>Este aparelho está certo?</h2>
+        <p style="margin-top:0">Se este aparelho tem os dados certos e o outro está diferente, toque abaixo. Tudo daqui passa a valer nos outros aparelhos (os lançamentos que só existem lá continuam).</p>
+        <button class="btn full" data-a="sync-mandar">${ico('sync')} Mandar os dados daqui para os outros</button>
       </section>
       <button class="btn full" data-a="sync-desligar" style="color:var(--danger)">Desligar neste aparelho</button>`
     };
@@ -337,6 +344,17 @@ Object.assign(TELAS, { sincronizar: telaSync });
 PAI.sincronizar = 'mais';
 Object.assign(ACOES, {
   'sync-agora': () => sincronizar(true),
+  'sync-mandar': () => {
+    if (!confirm('Os dados deste aparelho vão valer nos outros aparelhos. Continuar?')) return;
+    const t = Date.now();
+    for (const col of Object.values(COLS)) for (const it of S[col] || []) if (it && it.id != null) it._t = t;
+    S._tc = S._tc || {};
+    for (const k of Object.keys(S.config || {})) if (!CFG_LOCAL.includes(k)) S._tc[k] = t;
+    S._del = {};
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { }
+    snap = mapa(S); snapRef = S;
+    sincronizar(true);
+  },
   'sync-copiar': async () => {
     try { await navigator.clipboard.writeText(syncCfg.token); toast('Chave copiada ✓'); }
     catch (e) { prompt('Copie a chave:', syncCfg.token); }
