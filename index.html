@@ -17,6 +17,25 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <aside class="side" aria-label="Menu">
+    <a class="side-brand" href="#inicio"><img src="icons/icon.svg" width="40" height="40" alt=""><span><b>Finanças</b><small>da Família</small></span></a>
+    <div class="side-acoes">
+      <button class="btn primary full" data-a="novo-gasto"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Lançar gasto</button>
+      <button class="btn full" data-a="nova-entrada"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7L7 17M15 17H7V9"/></svg> Entrada</button>
+    </div>
+    <nav class="side-nav">
+      <a href="#inicio" data-r="inicio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Início</a>
+      <a href="#dividas" data-r="dividas"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>Dívidas</a>
+      <a href="#adega" data-r="adega"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0zM12 14v6M8 21h8"/></svg>Adega</a>
+      <a href="#reserva" data-r="reserva"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Reserva</a>
+      <a href="#historico" data-r="historico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/></svg>Histórico</a>
+      <a href="#lembretes" data-r="lembretes"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20a2 2 0 0 0 4 0"/></svg>Lembretes</a>
+      <a href="#backup" data-r="backup"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10.5a3.5 3.5 0 0 0 .4-7A6 6 0 0 0 6.3 12 3 3 0 0 0 7 18z"/><path d="M12 11v5m-2.5-2.5L12 16l2.5-2.5"/></svg>Backup</a>
+      <a href="#config" data-r="config"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Configurações</a>
+    </nav>
+    <p class="side-foot">Dados salvos só neste aparelho</p>
+  </aside>
+
   <header class="top">
     <button id="voltar" class="voltar" data-a="voltar" hidden aria-label="Voltar">
       <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>

@@ -398,3 +398,90 @@ label.fld .in { margin-top: 6px; color: var(--text); font-weight: 500; }
   .anel-box { width: 96px; height: 96px; }
   .anel-box svg { width: 96px; height: 96px; }
 }
+
+/* ---------- saldo negativo legível no verde ---------- */
+.hero .hero-valor.neg { color: #ffd0d0 !important; }
+
+/* ---------- colunas do painel (no celular viram uma coluna só, na ordem certa) ---------- */
+.dash, .dash > .col { display: contents; }
+.o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; }
+.o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; } .o8 { order: 8; }
+main { display: flex; flex-direction: column; }
+main > * { min-width: 0; }
+.side { display: none; }
+
+/* =====================================================================
+   VERSÃO COMPUTADOR (telas largas)
+   ===================================================================== */
+@media (min-width: 1000px) {
+  :root { --side-w: 264px; }
+  body { padding: 0 0 48px var(--side-w); }
+  .nav { display: none; }
+
+  /* menu lateral */
+  .side {
+    display: flex; flex-direction: column; gap: 20px;
+    position: fixed; top: 0; bottom: 0; left: 0; width: var(--side-w); z-index: 10;
+    padding: 24px 16px; background: var(--card); border-right: 1px solid var(--line); overflow-y: auto;
+  }
+  .side-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); padding: 0 8px; }
+  .side-brand img { border-radius: 12px; }
+  .side-brand b { display: block; font-size: 18px; line-height: 1.1; }
+  .side-brand small { color: var(--muted); font-size: 13px; }
+  .side-acoes { display: flex; flex-direction: column; gap: 8px; }
+  .side-acoes .btn { min-height: 48px; justify-content: flex-start; padding: 0 16px; }
+  .side-nav { display: flex; flex-direction: column; gap: 2px; }
+  .side-nav a {
+    display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 46px; border-radius: 14px;
+    color: var(--muted); text-decoration: none; font-weight: 600; font-size: 15px;
+  }
+  .side-nav a:hover { background: var(--soft); color: var(--text); }
+  .side-nav a.ativo { background: var(--accent-soft); color: var(--accent); }
+  .side-foot { margin: auto 8px 0; font-size: 12px; color: var(--muted); }
+
+  /* topo vira título da página */
+  .top {
+    position: static; background: none; color: var(--text);
+    max-width: 1180px; margin: 0 auto; padding: 32px 40px 8px;
+  }
+  .top h1 { font-size: 28px; }
+  .voltar { background: var(--soft); color: var(--accent); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 40px 0; }
+  body[data-tela="inicio"] main, body[data-tela="dividas"] main { max-width: 1180px; padding-top: 16px; }
+
+  /* painel em duas colunas */
+  .dash { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .dash > .col { display: flex; flex-direction: column; min-width: 0; }
+  body[data-tela="dividas"] .dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  body[data-tela="dividas"] .dash .mesnav { margin-top: 0; }
+  .hero { margin: 0; border-radius: var(--radius); padding: 24px 28px 68px; }
+  .hero-valor { font-size: 46px; }
+  .atalhos { margin: -48px 16px 16px; }
+
+  /* janelas no meio da tela, no lugar das folhas de baixo */
+  #sheet {
+    top: 50%; bottom: auto; left: 50%; right: auto; width: 480px; max-width: calc(100vw - 48px);
+    transform: translate(-50%, -50%); border-radius: 28px; max-height: 90vh;
+    padding-bottom: 20px; animation: aparece .18s ease-out;
+  }
+  .grab { display: none; }
+  #sheet { width: 540px; }
+  .catgrid { grid-template-columns: repeat(4, 1fr); }
+  .catgrid.one { grid-template-columns: 1fr; }
+  .catbtn { min-height: 62px; }
+  .keypad button { min-height: 52px; }
+  .sheet-head { padding-top: 16px; }
+  @keyframes aparece { from { opacity: 0; transform: translate(-50%, -47%); } }
+  #toast { bottom: 24px; left: calc(var(--side-w) + 24px); }
+
+  /* mouse */
+  .cat, .lista button.row, .atalhos button, .menu a, .mini-card { transition: background .15s; }
+  .cat:hover, .lista button.row:hover { background: var(--soft); border-radius: 12px; }
+  .cat { padding-left: 8px; padding-right: 8px; margin: 0 -8px; width: calc(100% + 16px); }
+  .lista button.row { margin: -6px -8px; padding: 6px 8px; width: calc(100% + 16px); box-sizing: border-box; border-radius: 12px; }
+  .atalhos button:hover .at { filter: brightness(.95); }
+  .mini-card:hover, .menu a:hover { background: var(--soft); }
+  .btn:hover, .pill:hover, .fab:hover { filter: brightness(.96); }
+  .btn.primary:hover, .pill:hover { filter: brightness(1.1); }
+}
+@media (min-width: 1000px) and (prefers-reduced-motion: reduce) { #sheet { animation: none; } }

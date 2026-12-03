@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.1.0';
+const VERSAO_APP = '1.2.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -331,7 +331,7 @@ function render() {
   $('#voltar').hidden = !PAI[r];
   document.body.dataset.tela = r;
   $('#main').innerHTML = html;
-  document.querySelectorAll('.nav a').forEach(a => {
+  document.querySelectorAll('.nav a, .side a').forEach(a => {
     const ativo = a.dataset.r === r || a.dataset.r === PAI[r] || a.dataset.r === PAI[PAI[r]];
     a.classList.toggle('ativo', ativo);
     if (ativo) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -436,6 +436,9 @@ function telaInicio() {
   return {
     titulo: `${saudacao()}!`,
     html: `
+    <div class="dash">
+     <div class="col">
+      <div class="o1">
     <section class="hero">
       <div class="hero-lbl">Saldo em caixa</div>
       <div class="hero-valor num ${cx < 0 ? 'neg' : ''}">${R(cx)}</div>
@@ -450,18 +453,37 @@ function telaInicio() {
       <button data-a="reserva-dep"><span class="at">${ico('guardar')}</span>Guardar</button>
       <button data-a="ir" data-r="dividas"><span class="at">${ico('cartao')}</span>Dívidas</button>
     </nav>
-
+      </div>
+      <div class="o2">
     ${planoVazio() ? (temPlano()
       ? `<section class="card aviso"><b>Seu plano ainda não foi carregado neste aparelho.</b><button class="btn big primary full" data-a="abrir-plano" style="margin-top:12px">${ico('chave')} Carregar meu plano</button></section>`
       : `<section class="card aviso">Bem-vindo! Se você tem o arquivo de backup do seu plano, importe em <a class="link" href="#backup">Mais › Backup</a>. Ou cadastre tudo em Mais › Configurações.</section>`) : ''}
-
+      </div>
+      <div class="o3">
     ${cardContasFixas(m)}
-
+      </div>
+      <div class="o4">
     <section class="card">
       <div class="card-head"><h2>Próximos 7 dias</h2><a class="link" href="#lembretes">Ver mais</a></div>
       ${prox.length ? `<ul class="lista">${prox.slice(0, 5).map(itemProximo).join('')}</ul>${prox.length > 5 ? `<a class="btn full" href="#lembretes" style="margin-top:8px">Ver todos (${prox.length})</a>` : ''}` : '<p class="vazio">Nenhum vencimento nos próximos 7 dias.</p>'}
     </section>
-
+      </div>
+      <div class="o7">
+    <section class="card">
+      <h2>Previsão de ${mesNome}</h2>
+      <div class="kv"><span class="muted">Caixa agora</span><b class="num">${R(sp.cx)}</b></div>
+      <div class="kv"><span class="muted">+ Ainda a receber</span><b class="num pos">${R(sp.aReceber)}</b></div>
+      <div class="kv"><span class="muted">− Gastos previstos</span><b class="num">${R(sp.gastosRest)}</b></div>
+      <div class="kv"><span class="muted">− Dívidas do mês</span><b class="num">${R(sp.divPend)}</b></div>
+      <div class="kv total"><span>Sobra prevista</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
+    </section>
+      </div>
+      <div class="o8">
+    ${precisaBackup ? `<section class="card aviso">Faz tempo que você não salva um backup. <a class="link" href="#backup">Fazer backup agora</a></section>` : ''}
+      </div>
+     </div>
+     <div class="col">
+      <div class="o5">
     <section class="card">
       <div class="card-head"><h2>Gastos de ${mesNome}</h2><span class="small muted num">${pctTxt(totLim ? totGasto / totLim : 0)} usado</span></div>
       <div class="resumo-gasto"><span class="mid num">${R(totGasto)}</span><span class="muted small num">de ${R(totLim)}</span></div>
@@ -469,7 +491,8 @@ function telaInicio() {
       <div class="cats">${S.categorias.map(c => barraCat(c, m)).join('')}</div>
       <p class="small muted" style="margin:4px 0 0;text-align:center">Toque numa categoria para lançar um gasto nela</p>
     </section>
-
+      </div>
+      <div class="o6">
     <div class="grid2 mini">
       <a class="card mini-card" href="#adega">
         <span class="mini-top">${tile(ico('taca'), 'adega')}<span class="small muted">Adega hoje</span></span>
@@ -484,17 +507,9 @@ function telaInicio() {
         <span class="small muted">meta ${R(meta)}</span>
       </a>
     </div>
-
-    <section class="card">
-      <h2>Previsão de ${mesNome}</h2>
-      <div class="kv"><span class="muted">Caixa agora</span><b class="num">${R(sp.cx)}</b></div>
-      <div class="kv"><span class="muted">+ Ainda a receber</span><b class="num pos">${R(sp.aReceber)}</b></div>
-      <div class="kv"><span class="muted">− Gastos previstos</span><b class="num">${R(sp.gastosRest)}</b></div>
-      <div class="kv"><span class="muted">− Dívidas do mês</span><b class="num">${R(sp.divPend)}</b></div>
-      <div class="kv total"><span>Sobra prevista</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
-    </section>
-
-    ${precisaBackup ? `<section class="card aviso">Faz tempo que você não salva um backup. <a class="link" href="#backup">Fazer backup agora</a></section>` : ''}
+      </div>
+     </div>
+    </div>
     `
   };
 }
@@ -539,6 +554,9 @@ function telaDividas() {
   return {
     titulo: 'Dívidas',
     html: `
+    <div class="dash">
+     <div class="col">
+      <div class="o1">
     <section class="card resumo-anel">
       <div class="anel-box">${anel(pQuit)}<div class="anel-txt"><b>${pctTxt(pQuit)}</b><small>quitado</small></div></div>
       <div class="anel-info">
@@ -547,11 +565,29 @@ function telaDividas() {
         <div><span class="small muted">Término previsto</span><b>${rs.abertas === 0 ? 'Tudo quitado! 🎉' : rs.fim ? nomeMesLongo(rs.fim) : 'sem previsão'}</b></div>
       </div>
     </section>
+      </div>
+      <div class="o2">
     <div class="grid2 chips2">
       <div class="card stat"><span class="small muted">Em aberto</span><b>${rs.abertas} de ${S.dividas.length}</b></div>
       <div class="card stat"><span class="small muted">Juros/mês hoje</span><b class="num">${R(rs.jurosMes)}</b></div>
     </div>
-
+      </div>
+      <div class="o4">
+    <h2 class="sec-t">Plano de quitação</h2>
+    <section class="card">
+      <table class="tabela"><thead><tr><th>Mês</th><th>Quitar</th><th>Total</th></tr></thead><tbody>${linhas}</tbody></table>
+      <p class="small muted" style="margin:8px 0 0">Quitação sempre pelo valor cheio, no vencimento, no lugar dos juros. As demais pagam só juros. Para mudar o mês de quitação: Mais › Configurações › Dívidas.</p>
+    </section>
+      </div>
+      <div class="o5">
+    <h2 class="sec-t">Todas as dívidas</h2>
+    <section class="card"><ul class="lista">${S.dividas.map(d => `<li><span class="letra ${d.quitadaEm ? 'ok' : ''}">${d.quitadaEm ? ico('check') : esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•')}</span>
+      <span class="tx"><b>${esc(d.nome)}</b><span>dia ${d.dia} · juros ${R(d.juros)} · ${d.quitadaEm ? 'quitada em ' + dataBRLonga(d.quitadaEm) : d.quitarEm ? 'quitar em ' + nomeMes(d.quitarEm) : 'sem data de quitação'}</span></span>
+      <span class="vl">${R(d.valor)}</span></li>`).join('')}</ul></section>
+      </div>
+     </div>
+     <div class="col">
+      <div class="o3">
     <div class="mesnav">
       <button data-a="div-mes" data-d="-1" aria-label="Mês anterior">‹</button>
       <b>${nomeMesLongo(m)}</b>
@@ -569,17 +605,9 @@ function telaDividas() {
       const d = i.d, txt = i.acao === 'quitar' ? `quitada ${dataBR(d.quitadaEm)}` : (d.jurosPagos[m] === 'pre' ? 'juros já pagos' : 'juros pagos');
       return `<li><span class="letra ok">${ico('check')}</span><span class="tx"><b>${esc(d.nome)}</b><span>${txt} · <button class="link inline" data-a="div-desfazer" data-id="${d.id}" data-acao="${i.acao}" data-mes="${m}">desfazer</button></span></span><span class="vl">${R(i.valor)}</span></li>`;
     }).join('')}</ul></section>` : ''}
-
-    <h2 class="sec-t">Plano de quitação</h2>
-    <section class="card">
-      <table class="tabela"><thead><tr><th>Mês</th><th>Quitar</th><th>Total</th></tr></thead><tbody>${linhas}</tbody></table>
-      <p class="small muted" style="margin:8px 0 0">Quitação sempre pelo valor cheio, no vencimento, no lugar dos juros. As demais pagam só juros. Para mudar o mês de quitação: Mais › Configurações › Dívidas.</p>
-    </section>
-
-    <h2 class="sec-t">Todas as dívidas</h2>
-    <section class="card"><ul class="lista">${S.dividas.map(d => `<li><span class="letra ${d.quitadaEm ? 'ok' : ''}">${d.quitadaEm ? ico('check') : esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•')}</span>
-      <span class="tx"><b>${esc(d.nome)}</b><span>dia ${d.dia} · juros ${R(d.juros)} · ${d.quitadaEm ? 'quitada em ' + dataBRLonga(d.quitadaEm) : d.quitarEm ? 'quitar em ' + nomeMes(d.quitarEm) : 'sem data de quitação'}</span></span>
-      <span class="vl">${R(d.valor)}</span></li>`).join('')}</ul></section>
+      </div>
+     </div>
+    </div>
     `
   };
 }
@@ -918,6 +946,7 @@ function abrirSheet(html) {
   if ($('#sheet').hidden) ultimoFoco = document.activeElement;
   $('#sheet').innerHTML = '<div class="grab" aria-hidden="true"></div>' + html;
   $('#sheet').hidden = false;
+  $('#sheet').scrollTop = 0;
   $('#sheet-bg').hidden = false;
   document.body.style.overflow = 'hidden';
   const x = $('#sheet .x'); if (x) x.focus({ preventScroll: true });
