@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.4.1';
+const VERSAO_APP = '1.4.2';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -98,6 +98,7 @@ function migrar(s) {
   // entradas extras de um mês só (ex.: vendas) não são garantidas: só contam quando recebidas
   s.entradas.forEach(e => { if (e.incerta === undefined) e.incerta = !!e.mes; });
   aplicarPlanoAcelerado(s);
+  ajustePlanoAcelerado2(s);
   s.versao = 1;
   return s;
 }
@@ -106,7 +107,7 @@ function migrar(s) {
 function aplicarPlanoAcelerado(s) {
   const ids = s.dividas.map(d => d.id).sort().join('');
   if (s.config.planoAcelerado || ids !== 'ABCDEFGHIJKLMNO') return;
-  const NOVO = { K: '2026-12', L: '2026-12', G: '2027-01', H: '2027-01', I: '2027-01', O: '2027-01',
+  const NOVO = { K: '2026-12', L: '2026-12', G: '2027-01', H: '2027-01', I: '2027-02', O: '2027-01',
     E: '2027-02', F: '2027-02', J: '2027-02', M: '2027-02', N: '2027-02', A: '2027-03', B: '2027-03', C: '2027-03', D: '2027-03' };
   s.dividas.forEach(d => {
     if (d.quitadaEm) return;
@@ -117,7 +118,14 @@ function aplicarPlanoAcelerado(s) {
   if (!s.categorias.some(c => c.id === 'viverbem'))
     s.categorias.push({ id: 'viverbem', nome: 'Viver bem', icone: '🌟', limite: 300, dia: null, acumula: false, fixa: false, obs: 'Dinheiro livre do mês, sem culpa' });
   const desp = s.categorias.filter(c => c.id !== 'viverbem').reduce((a, c) => a + (Number(c.limite) || 0), 0);
-  Object.assign(s.config, { miniReserva: 1000, metaReserva2: Math.round(desp * 6), investirMensal: 700, folgaCaixa: 300, planoAcelerado: true });
+  Object.assign(s.config, { miniReserva: 1000, metaReserva2: Math.round(desp * 6), investirMensal: 700, folgaCaixa: 300, planoAcelerado: true, planoAcelerado2: true });
+}
+// Ajuste (dez/2026): dívida I passa de jan/27 para fev/27, para janeiro ficar mais leve.
+function ajustePlanoAcelerado2(s) {
+  if (!s.config.planoAcelerado || s.config.planoAcelerado2) return;
+  const i = s.dividas.find(d => d.id === 'I');
+  if (i && !i.quitadaEm && i.quitarEm === '2027-01') i.quitarEm = '2027-02';
+  s.config.planoAcelerado2 = true;
 }
 
 function carregar() {
