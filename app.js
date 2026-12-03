@@ -51,7 +51,7 @@ function quando(s) {
 /* ================= dados padrão ================= */
 function padrao() {
   // Dados iniciais neutros. O plano da família é carregado pelo backup (Mais › Backup › Importar).
-  const cat = (id, nome, icone) => ({ id, nome, icone, limite: 0, dia: null, acumula: false, obs: '' });
+  const cat = (id, nome, icone) => ({ id, nome, icone, limite: 0, dia: null, acumula: false, fixa: ['energia', 'agua', 'celular'].includes(id), obs: '' });
   return {
     versao: 1,
     config: {
@@ -87,6 +87,8 @@ function migrar(s) {
   s.config = { ...p.config, ...(s.config || {}), adega: { ...p.config.adega, ...((s.config || {}).adega || {}) } };
   for (const k of ['categorias', 'entradas', 'dividas', 'lancamentos']) if (!Array.isArray(s[k])) s[k] = p[k];
   s.dividas.forEach(d => { d.jurosPagos = d.jurosPagos || {}; });
+  const FIXAS = ['cuidadora', 'energia', 'agua', 'celular'];
+  s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
   s.versao = 1;
   return s;
 }
@@ -164,6 +166,14 @@ function entradasDoMes(m) {
       return { e, data: dataNoMes(m, e.dia), lanc };
     })
     .sort((a, b) => a.data.localeCompare(b.data));
+}
+
+/* ---------- contas fixas ---------- */
+function contasFixasDoMes(m) {
+  return S.categorias.filter(c => c.fixa).map(c => {
+    const lanc = L().find(l => l.tipo === 'gasto' && l.ref && l.ref.conta === c.id && l.ref.mes === m);
+    return { c, lanc, data: c.dia ? dataNoMes(m, c.dia) : null };
+  }).sort((a, b) => (a.data || '99').localeCompare(b.data || '99'));
 }
 
 /* ---------- dívidas ---------- */
@@ -352,6 +362,24 @@ function itemProximo(p) {
     <span class="vl ${p.tipo === 'receber' ? 'pos' : ''}">${R(p.valor)}</span></button></li>`;
 }
 
+function cardContasFixas(m) {
+  const cs = contasFixasDoMes(m);
+  if (!cs.length) return '';
+  const tot = soma(cs, x => x.c.limite), pago = soma(cs.filter(x => x.lanc), x => x.lanc.valor);
+  const pend = cs.filter(x => !x.lanc).length;
+  return `<section class="card">
+    <div class="card-head"><h2>Contas fixas do mês</h2><span class="small muted num">${pend ? `${pend} a pagar` : '✓ todas pagas'}</span></div>
+    <ul class="lista">${cs.map(x => `<li style="flex-wrap:wrap">
+      <span class="ic">${esc(x.c.icone)}</span>
+      <span class="tx"><b>${esc(x.c.nome)}</b><span>${x.data ? 'vence ' + quando(x.data) : 'sem dia definido'} · ${R(x.c.limite)}</span></span>
+      ${x.lanc
+        ? `<div class="card-head" style="width:100%;align-items:center"><span class="tag green">✓ Pago ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="conta-desfazer" data-id="${x.lanc.id}">Desfazer</button></div>`
+        : `<div class="acoes2" style="width:100%;margin:6px 0 0"><button class="btn primary" data-a="conta-paguei" data-id="${esc(x.c.id)}">Paguei ${R(x.c.limite)}</button><button class="btn" data-a="conta-outro" data-id="${esc(x.c.id)}">Outro valor</button></div>`}
+    </li>`).join('')}</ul>
+    <div class="kv" style="margin-top:6px"><span class="muted">Pago</span><b>${R(pago)} de ${R(tot)}</b></div>
+  </section>`;
+}
+
 function telaInicio() {
   const t = hoje(), m = mesDe(t);
   const cx = caixa(), res = reservaTotal(), meta = Number(S.config.metaReserva) || 0;
@@ -377,6 +405,8 @@ function telaInicio() {
       <button class="btn big gasto" data-a="novo-gasto">− Gasto</button>
       <button class="btn big entrada" data-a="nova-entrada">+ Entrada</button>
     </div>
+
+    ${cardContasFixas(m)}
 
     <section class="card">
       <h2>Próximos 7 dias</h2>
@@ -760,6 +790,7 @@ function telaCategorias() {
       <div class="head"><input class="in" aria-label="Ícone" data-bind="categorias.${i}.icone" value="${esc(c.icone)}"><input class="in" aria-label="Nome" data-bind="categorias.${i}.nome" value="${esc(c.nome)}"></div>
       <div class="fgrid">${fNum(`categorias.${i}.limite`, c.limite, 'Limite mensal (R$)')}${fInt(`categorias.${i}.dia`, c.dia, 'Dia de vencimento')}</div>
       <div class="rodape"><label class="chk"><input type="checkbox" data-bind="categorias.${i}.acumula" data-t="bool" ${c.acumula ? 'checked' : ''}> Acumula sobra (ex.: gás)</label>
+      <label class="chk"><input type="checkbox" data-bind="categorias.${i}.fixa" data-t="bool" ${c.fixa ? 'checked' : ''}> Conta fixa (botão "Paguei")</label>
       ${c.id === 'adega' ? '<span class="small muted">usada na tela Adega</span>' : `<button class="link danger" data-a="del-item" data-list="categorias" data-i="${i}">Remover</button>`}</div>
     </div>`).join('')}
     </section>
@@ -843,7 +874,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- teclado numérico ---------- */
 let KP = null;
-const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', fixa: 'Valor recebido' };
+const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', fixa: 'Valor recebido', conta: 'Valor pago' };
 function abrirKeypad(opts) {
   KP = { cent: 0, modo: 'gasto', cat: null, ...opts };
   let acao;
@@ -853,7 +884,7 @@ function abrirKeypad(opts) {
       <div class="catgrid ${KP.cat ? 'one' : ''}">${lista.map(c => `<button class="catbtn" data-a="kp-salvar" data-cat="${esc(c.id)}"><span>${esc(c.icone)}</span>${KP.cat ? 'Salvar em ' : ''}${esc(c.nome)}</button>`).join('')}</div>
       ${KP.cat ? '<button class="link full" data-a="kp-todas" style="width:100%;margin:-6px 0 6px">Escolher outra categoria</button>' : ''}`;
   } else {
-    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : 'Salvar entrada'}</button>`;
+    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
   const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : 'Observação (opcional)';
   abrirSheet(`
@@ -899,6 +930,7 @@ function salvarKP(cat) {
   } else if (k.modo === 'livre') { l = addLanc({ tipo: 'entrada', valor, data, obs: obs || 'Entrada avulsa' }); msg = `Entrada de ${R(valor)}`; }
   else if (k.modo === 'dep') { l = addLanc({ tipo: 'reserva', valor, data, obs }); msg = `${R(valor)} guardado na reserva`; }
   else if (k.modo === 'ret') { l = addLanc({ tipo: 'reserva', valor: -valor, data, obs }); msg = `${R(valor)} retirado da reserva`; }
+  else if (k.modo === 'conta') { const c = catPorId(k.cat); l = addLanc({ tipo: 'gasto', valor, data, cat: k.cat, obs: obs || 'Conta fixa', ref: { conta: k.cat, mes: k.mes } }); msg = `${c ? c.nome : 'Conta'} paga: ${R(valor)}`; }
   else if (k.modo === 'fixa') { const e = S.entradas.find(x => x.id === k.entrada); l = addLanc({ tipo: 'entrada', valor, data, obs: e ? e.nome : 'Entrada', ref: { entrada: k.entrada, mes: k.mes } }); msg = `Recebido ${R(valor)}`; }
   fecharSheet();
   desfazivel(msg, l.id);
@@ -915,7 +947,7 @@ function abrirEntradas() {
     <ul class="lista">${ents.map(x => `<li style="flex-wrap:wrap">
       <span class="tx"><b>${esc(x.e.nome)}</b><span>dia ${x.e.dia} · ${R(x.e.valor)}${x.e.obs ? ' · ' + esc(x.e.obs) : ''}</span></span>
       ${x.lanc
-        ? `<span class="tag green">✓ ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="ent-desfazer" data-id="${x.lanc.id}">Desfazer</button>`
+        ? `<div class="card-head" style="width:100%;align-items:center"><span class="tag green">✓ ${R(x.lanc.valor)} em ${dataBR(x.lanc.data)}</span><button class="link" data-a="ent-desfazer" data-id="${x.lanc.id}">Desfazer</button></div>`
         : `<div class="acoes2" style="width:100%;margin:6px 0 0"><button class="btn primary" data-a="ent-receber" data-id="${esc(x.e.id)}">Recebido</button><button class="btn" data-a="ent-outro" data-id="${esc(x.e.id)}">Outro valor</button></div>`}
     </li>`).join('')}</ul>
     <button class="btn big full" data-a="ent-livre" style="margin-top:12px">+ Outra entrada (valor livre)</button>
@@ -972,6 +1004,13 @@ const ACOES = {
   'ent-outro': el => { const e = S.entradas.find(x => x.id === el.dataset.id); abrirKeypad({ modo: 'fixa', entrada: e.id, mes: mesDe(hoje()), cent: Math.round(e.valor * 100), titulo: e.nome }); },
   'ent-desfazer': el => { removerLanc(el.dataset.id); salvar(); render(); abrirEntradas(); },
   'ent-livre': () => abrirKeypad({ modo: 'livre' }),
+  'conta-paguei': el => {
+    const c = catPorId(el.dataset.id), m = mesDe(hoje());
+    const l = addLanc({ tipo: 'gasto', valor: c.limite, cat: c.id, obs: 'Conta fixa', ref: { conta: c.id, mes: m } });
+    desfazivel(`${c.nome} paga: ${R(c.limite)}`, l.id);
+  },
+  'conta-outro': el => { const c = catPorId(el.dataset.id); abrirKeypad({ modo: 'conta', cat: c.id, mes: mesDe(hoje()), cent: Math.round(c.limite * 100), titulo: c.nome }); },
+  'conta-desfazer': el => { removerLanc(el.dataset.id); salvar(); render(); toast('Desfeito'); },
 
   'div-mes': el => { estadoTela.divMes = addMes(estadoTela.divMes || mesDe(hoje()), Number(el.dataset.d)); render(); },
   'ir-divida': el => { estadoTela.divMes = el.dataset.mes; location.hash = 'dividas'; render(); },

@@ -8,6 +8,7 @@ Aplicativo de celular (PWA) para o controle financeiro da família. Funciona **s
 |---|---|
 | **Início** | Saldo em caixa, reserva, vencimentos dos próximos 7 dias, sobra prevista do mês e gasto por categoria. A barra fica **vermelha a partir de 80%** do limite. |
 | **＋ (botão verde)** | Gasto rápido: toque no **＋**, digite o valor e toque na **categoria**. Pronto, já salvou. A observação é opcional. |
+| **Contas fixas** | No Início, as contas de valor fixo do mês (ex.: cuidadora, energia, água, celular) com o botão **Paguei** (lança o valor cheio com 1 toque) ou **Outro valor**. Marque/desmarque em Configurações › Categorias. |
 | **+ Entrada** | Lista as entradas fixas do mês para marcar como **Recebido** (ou "Outro valor"), além de entradas avulsas. |
 | **Adega** | Quanto ainda dá para gastar **hoje** (limite diário), no **envelope atual** (1º envelope do dia 5 ao 19 e 2º do dia 20 ao dia 4) e no **mês**. |
 | **Dívidas** | Mostra mês a mês quais dívidas pagam só juros e quais quitar, com os botões **Paguei juros** e **Quitei** (sempre pelo valor cheio). Também mostra quanto já foi quitado, quanto falta, o término previsto e a tabela do plano. |
