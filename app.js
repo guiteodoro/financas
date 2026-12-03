@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.0.3';
+const VERSAO_APP = '1.0.4';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -396,7 +396,9 @@ function telaInicio() {
   return {
     titulo: 'Início',
     html: `
-    ${S.lancamentos.length === 0 && S.dividas.length === 0 && S.entradas.length === 0 ? `<section class="card aviso">Bem-vindo! Se você tem o arquivo de backup do seu plano, importe em <a class="link" href="#backup">Mais › Backup</a>. Ou cadastre tudo em Mais › Configurações.</section>` : ''}
+    ${planoVazio() ? (temPlano()
+      ? `<section class="card aviso">Seu plano ainda não foi carregado neste aparelho.<button class="btn big primary full" data-a="abrir-plano" style="margin-top:10px">🔑 Carregar meu plano</button></section>`
+      : `<section class="card aviso">Bem-vindo! Se você tem o arquivo de backup do seu plano, importe em <a class="link" href="#backup">Mais › Backup</a>. Ou cadastre tudo em Mais › Configurações.</section>`) : ''}
     <section class="card">
       <div class="lbl">Saldo atual em caixa</div>
       <div class="big ${cx < 0 ? 'neg' : ''}">${R(cx)}</div>
@@ -1005,6 +1007,8 @@ const ACOES = {
   'ent-outro': el => { const e = S.entradas.find(x => x.id === el.dataset.id); abrirKeypad({ modo: 'fixa', entrada: e.id, mes: mesDe(hoje()), cent: Math.round(e.valor * 100), titulo: e.nome }); },
   'ent-desfazer': el => { removerLanc(el.dataset.id); salvar(); render(); abrirEntradas(); },
   'ent-livre': () => abrirKeypad({ modo: 'livre' }),
+  'abrir-plano': () => abrirDesbloqueio(),
+  'pular-plano': () => { try { localStorage.setItem('fin-plano-pulado', '1'); } catch (e) { } fecharSheet(); },
   'conta-paguei': el => {
     const c = catPorId(el.dataset.id), m = mesDe(hoje());
     const l = addLanc({ tipo: 'gasto', valor: c.limite, cat: c.id, obs: 'Conta fixa', ref: { conta: c.id, mes: m } });
@@ -1143,6 +1147,46 @@ document.addEventListener('change', e => {
   toast('Salvo ✓');
 });
 
+/* ================= plano trancado com senha ================= */
+const planoVazio = () => S.lancamentos.length === 0 && S.dividas.length === 0 && S.entradas.length === 0;
+const temPlano = () => !!window.PLANO_CRIPTO && !!(window.crypto && crypto.subtle);
+function abrirDesbloqueio() {
+  abrirSheet(`
+    <div class="sheet-head"><h2>Carregar seu plano</h2><button class="x" data-a="fechar" aria-label="Fechar">✕</button></div>
+    <p style="margin-top:0">Digite a senha da família <b>uma única vez</b>. Suas entradas, contas, adega, reserva e dívidas aparecem prontas.</p>
+    <form id="form-senha" class="stack" autocomplete="off">
+      <label class="fld">Senha<input class="in" id="senha-plano" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="palavra-palavra-palavra-0000"></label>
+      <p id="senha-erro" class="small" style="color:var(--danger);margin:0" hidden></p>
+      <button class="btn big primary full" type="submit">Carregar meu plano</button>
+    </form>
+    <button class="link full" data-a="pular-plano" style="width:100%">Agora não (começar vazio)</button>`);
+  setTimeout(() => { const i = $('#senha-plano'); if (i) i.focus(); }, 250);
+}
+async function abrirPlano(senha) {
+  const P = window.PLANO_CRIPTO;
+  const de64 = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: de64(P.salt), iterations: P.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const txt = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: de64(P.iv) }, key, de64(P.dados)));
+  return JSON.parse(txt);
+}
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'form-senha') return;
+  e.preventDefault();
+  const senha = $('#senha-plano').value.trim().toLowerCase().replace(/\s+/g, '-');
+  const btn = e.target.querySelector('button'), erro = $('#senha-erro');
+  btn.disabled = true; btn.textContent = 'Abrindo...'; erro.hidden = true;
+  try {
+    const dados = await abrirPlano(senha);
+    if (!planoVazio() && !confirm('Já existem dados neste aparelho. Substituir pelo plano?')) { btn.disabled = false; btn.textContent = 'Carregar meu plano'; return; }
+    S = migrar(dados); salvar(); fecharSheet(); location.hash = 'inicio'; render();
+    toast('Plano carregado ✓');
+  } catch (err) {
+    erro.textContent = 'Senha não confere. Confira as palavras e os números e tente de novo.'; erro.hidden = false;
+    btn.disabled = false; btn.textContent = 'Carregar meu plano';
+  }
+});
+
 /* ================= backup ================= */
 async function exportar(compartilhar) {
   const json = JSON.stringify({ app: 'financas-familia', exportadoEm: new Date().toISOString(), dados: S }, null, 2);
@@ -1278,6 +1322,8 @@ document.addEventListener('visibilitychange', () => {
   }
   salvar();
   render();
+  let pulado = null; try { pulado = localStorage.getItem('fin-plano-pulado'); } catch (e) { }
+  if (planoVazio() && temPlano() && !pulado) abrirDesbloqueio();
   if (sessionStorage.getItem('fin-atualizado')) { sessionStorage.removeItem('fin-atualizado'); toast(`App atualizado (versão ${VERSAO_APP}) ✓`); }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
   setTimeout(() => notificarSePreciso(), 1500);

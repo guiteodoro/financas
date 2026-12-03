@@ -18,7 +18,7 @@ Aplicativo de celular (PWA) para o controle financeiro da família. Funciona **s
 | **Mais › Backup** | Exporta e importa todos os dados em JSON. |
 | **Mais › Configurações** | Tudo editável: caixa, reserva, adega, categorias e limites, entradas fixas, dívidas e mês de quitação. |
 
-O app publicado vem **vazio** (sem dados pessoais). O seu plano completo (entradas, categorias, dívidas e plano de quitação) está no arquivo **`meu-plano-backup.json`**, que fica só com você. Depois de instalar o app, importe esse arquivo uma vez em **Mais › Backup › Escolher arquivo de backup**.
+O seu plano completo (entradas, categorias, contas fixas, adega, reserva, dívidas e plano de quitação) vai junto com o site, **trancado com senha** no arquivo `plano.js` (criptografia AES-256). Na primeira vez que abrir o app num aparelho, ele pede a senha **uma única vez** e carrega tudo. Sem a senha, ninguém consegue ler o arquivo.
 
 > **Dica:** se o dinheiro real do caixa não bater com o do app, use **Configurações › Geral › Conferir caixa**. O app cria um ajuste com a diferença.
 

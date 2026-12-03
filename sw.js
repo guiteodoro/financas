@@ -1,8 +1,8 @@
 /* Service worker: deixa o app funcionando sem internet e mostra lembretes. */
-const VERSAO = 'v1.0.3'; // mude este número sempre que publicar uma atualização
+const VERSAO = 'v1.0.4'; // mude este número sempre que publicar uma atualização
 const CACHE = 'financas-' + VERSAO;
 const ARQUIVOS = [
-  './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './plano.js', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
 ];
 
