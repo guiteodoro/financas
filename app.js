@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.5.0';
+const VERSAO_APP = '1.5.1';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);

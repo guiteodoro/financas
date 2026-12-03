@@ -146,16 +146,18 @@ async function gh(caminho, opts = {}) {
   if (r.status === 403 || r.status === 422) { const er = new Error('permissao'); er.tipo = r.headers.get('x-ratelimit-remaining') === '0' ? 'limite' : 'permissao'; throw er; }
   if (r.status === 404) { const er = new Error('404'); er.tipo = '404'; throw er; }
   if (!r.ok) { const er = new Error('http ' + r.status); er.tipo = 'rede'; throw er; }
-  return r.json();
+  return r.status === 204 ? null : r.json();
 }
-async function acharGist() {
+// Todos os cofres do app nesta conta, do mais antigo para o mais novo.
+// (Se por acaso dois aparelhos criaram cofres separados, eles são juntados no mais antigo.)
+async function listarGists() {
+  const out = [];
   for (let pag = 1; pag <= 5; pag++) {
     const lista = await gh(`/gists?per_page=100&page=${pag}`);
-    const g = lista.find(x => x.files && x.files[SYNC_ARQ]);
-    if (g) return g.id;
+    lista.filter(x => x.files && x.files[SYNC_ARQ]).forEach(x => out.push({ id: x.id, criado: x.created_at || '' }));
     if (lista.length < 100) break;
   }
-  return null;
+  return out.sort((x, y) => x.criado.localeCompare(y.criado) || x.id.localeCompare(y.id));
 }
 async function lerGist(id) {
   const g = await gh('/gists/' + id);
@@ -190,13 +192,22 @@ async function sincronizar(manual) {
   syncEstado.rodando = true; syncEstado.erro = null; atualizarSyncUI();
   let ok = false;
   try {
-    if (!syncCfg.gistId) { syncCfg.gistId = await acharGist(); salvarSyncCfg(); }
-    let env = null;
+    const lista = await listarGists();
+    syncCfg.gistId = lista.length ? lista[0].id : null; salvarSyncCfg();
+    let env = null, remoto = null, base = null;
+    const extras = [];
     if (syncCfg.gistId) {
-      try { env = await lerGist(syncCfg.gistId); }
-      catch (e) { if (e.tipo !== '404') throw e; syncCfg.gistId = await acharGist(); salvarSyncCfg(); if (syncCfg.gistId) env = await lerGist(syncCfg.gistId); }
+      env = await lerGist(syncCfg.gistId);
+      if (env) remoto = base = await decifrar(env, syncCfg.senha);
+      for (const g of lista.slice(1)) {
+        try {
+          const e2 = await lerGist(g.id); if (!e2) continue;
+          const r2 = await decifrar(e2, syncCfg.senha);
+          remoto = remoto ? mesclar(remoto, r2) : r2; extras.push(g.id);
+        } catch (e) { if (e.tipo !== 'senha' && e.tipo !== '404') throw e; }
+      }
     }
-    const remoto = env ? await decifrar(env, syncCfg.senha) : null;
+    syncEstado.cofres = lista.length;
     // junta com o estado ATUAL (sem await entre juntar e aplicar)
     const junto = remoto ? mesclar(S, remoto) : S;
     if (remoto && assinatura(junto) !== assinatura(S)) {
@@ -204,7 +215,8 @@ async function sincronizar(manual) {
       const ocupado = !$('#sheet').hidden || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
       if (!ocupado) render();
     }
-    if (!remoto || assinatura(S) !== assinatura(remoto)) await escreverGist(await cifrar(S, syncCfg.senha, env && env.salt));
+    if (!base || extras.length || assinatura(S) !== assinatura(base)) await escreverGist(await cifrar(S, syncCfg.senha, env && env.salt));
+    for (const id of extras) { try { await gh('/gists/' + id, { method: 'DELETE' }); } catch (e) { } }
     syncEstado.ultimo = new Date().toISOString(); syncCfg.ultimo = syncEstado.ultimo; salvarSyncCfg();
     ok = true;
     if (manual) toast('Sincronizado ✓');
@@ -257,6 +269,14 @@ function telaSync() {
         <p style="margin-top:0">No outro aparelho, abra <b>Mais › Sincronizar</b> e cole a mesma chave e a mesma senha.</p>
         <button class="btn full" data-a="sync-copiar">${ico('chave')} Copiar a chave</button>
         <p class="small muted" style="margin:8px 0 0">Mande a chave para você mesmo (WhatsApp, e-mail) e apague a mensagem depois de usar.</p>
+      </section>
+      <section class="card">
+        <h2>Detalhes</h2>
+        <div class="kv"><span class="muted">Cofre</span><b>${syncCfg.gistId ? syncCfg.gistId.slice(0, 6).toUpperCase() : 'ainda não criado'}</b></div>
+        <div class="kv"><span class="muted">Lançamentos neste aparelho</span><b>${S.lancamentos.length}</b></div>
+        <div class="kv"><span class="muted">Última sincronização</span><b>${syncEstado.ultimo ? horaBR(syncEstado.ultimo) : 'nunca'}</b></div>
+        <div class="kv"><span class="muted">Versão do app</span><b>${VERSAO_APP}</b></div>
+        <p class="small muted" style="margin:8px 0 0">O código do cofre tem que ser o mesmo nos dois aparelhos.</p>
       </section>
       <button class="btn full" data-a="sync-desligar" style="color:var(--danger)">Desligar neste aparelho</button>`
     };

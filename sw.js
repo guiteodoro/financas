@@ -1,5 +1,5 @@
 /* Service worker: deixa o app funcionando sem internet e mostra lembretes. */
-const VERSAO = 'v1.5.0'; // mude este número sempre que publicar uma atualização
+const VERSAO = 'v1.5.1'; // mude este número sempre que publicar uma atualização
 const CACHE = 'financas-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './styles.css', './app.js', './sync.js', './plano.js', './manifest.webmanifest', './fonts/inter.woff2',
