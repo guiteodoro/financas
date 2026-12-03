@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.0.4';
+const VERSAO_APP = '1.0.5';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -1155,7 +1155,7 @@ function abrirDesbloqueio() {
     <div class="sheet-head"><h2>Carregar seu plano</h2><button class="x" data-a="fechar" aria-label="Fechar">✕</button></div>
     <p style="margin-top:0">Digite a senha da família <b>uma única vez</b>. Suas entradas, contas, adega, reserva e dívidas aparecem prontas.</p>
     <form id="form-senha" class="stack" autocomplete="off">
-      <label class="fld">Senha<input class="in" id="senha-plano" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="palavra-palavra-palavra-0000"></label>
+      <label class="fld">Senha<input class="in" id="senha-plano" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Digite a senha"></label>
       <p id="senha-erro" class="small" style="color:var(--danger);margin:0" hidden></p>
       <button class="btn big primary full" type="submit">Carregar meu plano</button>
     </form>
@@ -1182,7 +1182,7 @@ document.addEventListener('submit', async e => {
     S = migrar(dados); salvar(); fecharSheet(); location.hash = 'inicio'; render();
     toast('Plano carregado ✓');
   } catch (err) {
-    erro.textContent = 'Senha não confere. Confira as palavras e os números e tente de novo.'; erro.hidden = false;
+    erro.textContent = 'Senha não confere. Confira e tente de novo.'; erro.hidden = false;
     btn.disabled = false; btn.textContent = 'Carregar meu plano';
   }
 });
