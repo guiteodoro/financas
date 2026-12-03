@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.3.1';
+const VERSAO_APP = '1.4.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,6 +63,10 @@ function padrao() {
       alertaPct: 80,
       taxaJuros: 25,
       guardarMensal: 0, // 0 = automático: sobra do plano de cada mês
+      miniReserva: 0,      // fase 1: reserva inicial antes de acelerar dívidas
+      metaReserva2: 0,     // meta 2: reserva completa (ex.: 6 meses de despesas)
+      investirMensal: 0,   // depois da meta 1: quanto vai para investimentos por mês
+      folgaCaixa: 0,       // depois da meta 1: quanto fica de folga no caixa por mês
       adega: { diario: 0, dia1: 5, env1: 0, dia2: 20, env2: 0 },
       ultimoBackup: null
     },
@@ -93,9 +97,29 @@ function migrar(s) {
   s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
   // entradas extras de um mês só (ex.: vendas) não são garantidas: só contam quando recebidas
   s.entradas.forEach(e => { if (e.incerta === undefined) e.incerta = !!e.mes; });
+  aplicarPlanoAcelerado(s);
   s.versao = 1;
   return s;
 }
+// Plano acelerado (dez/2026): quitar as dívidas até mar/27, reserva inicial,
+// "viver bem" no orçamento e divisão reserva/investimento depois da meta.
+function aplicarPlanoAcelerado(s) {
+  const ids = s.dividas.map(d => d.id).sort().join('');
+  if (s.config.planoAcelerado || ids !== 'ABCDEFGHIJKLMNO') return;
+  const NOVO = { K: '2026-12', L: '2026-12', G: '2027-01', H: '2027-01', I: '2027-01', O: '2027-01',
+    E: '2027-02', F: '2027-02', J: '2027-02', M: '2027-02', N: '2027-02', A: '2027-03', B: '2027-03', C: '2027-03', D: '2027-03' };
+  s.dividas.forEach(d => {
+    if (d.quitadaEm) return;
+    d.quitarEm = NOVO[d.id];
+    if (/vendas/i.test(d.obs || '')) { d.diaQuitacao = null; d.obs = ''; }
+  });
+  s.entradas.forEach(e => { if (e.mes && /dívidas/i.test(e.obs || '')) e.obs = 'Não é garantida: só conta quando receber'; });
+  if (!s.categorias.some(c => c.id === 'viverbem'))
+    s.categorias.push({ id: 'viverbem', nome: 'Viver bem', icone: '🌟', limite: 300, dia: null, acumula: false, fixa: false, obs: 'Dinheiro livre do mês, sem culpa' });
+  const desp = s.categorias.filter(c => c.id !== 'viverbem').reduce((a, c) => a + (Number(c.limite) || 0), 0);
+  Object.assign(s.config, { miniReserva: 1000, metaReserva2: Math.round(desp * 6), investirMensal: 700, folgaCaixa: 300, planoAcelerado: true });
+}
+
 function carregar() {
   try { const raw = localStorage.getItem(KEY); if (raw) return migrar(JSON.parse(raw)); } catch (e) { console.warn(e); }
   return null;
@@ -148,7 +172,10 @@ function caixa() {
   }
   return r2(c);
 }
-const reservaTotal = () => r2((Number(S.config.reservaInicial) || 0) + soma(L().filter(l => l.tipo === 'reserva'), l => l.valor));
+const ehInv = l => l.tipo === 'reserva' && l.pote === 'inv';
+const ehRes = l => l.tipo === 'reserva' && l.pote !== 'inv';
+const reservaTotal = () => r2((Number(S.config.reservaInicial) || 0) + soma(L().filter(ehRes), l => l.valor));
+const investTotal = () => soma(L().filter(ehInv), l => l.valor);
 const gastoCat = (cat, m) => soma(L().filter(l => l.tipo === 'gasto' && l.cat === cat && noMes(l, m)), l => l.valor);
 const gastoCatPeriodo = (cat, ini, fim) => soma(L().filter(l => l.tipo === 'gasto' && l.cat === cat && l.data >= ini && l.data <= fim), l => l.valor);
 
@@ -247,31 +274,70 @@ function adegaInfo() {
 }
 
 /* ---------- sobra prevista ---------- */
-/* ---------- plano de guardar (reserva) ---------- */
-// Quanto guardar no mês: valor fixo das configurações ou, se 0, a sobra do plano
-// (entradas do mês − limites das categorias − dívidas previstas no mês).
-function metaGuardarMes(m) {
+/* ---------- plano de guardar (reserva + investimentos) ---------- */
+// Sobra do mês pelo plano: entradas garantidas − limites das categorias (inclui "Viver bem") − dívidas do mês.
+function sobraPlanoMes(m) {
   const fixo = Number(S.config.guardarMensal) || 0;
   if (fixo > 0) return fixo;
   const ents = soma(entradasDoMes(m), valorPrevisto);
   return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor)));
 }
-const guardadoNoMes = m => soma(L().filter(l => l.tipo === 'reserva' && noMes(l, m)), l => l.valor);
+// Divide a sobra conforme a fase: até a meta 1 tudo vai para a reserva; depois,
+// investimento mensal + folga no caixa + o resto completa a meta 2 (e depois vai para investir).
+function dividirSobra(sobra, reservaAntes) {
+  const c = S.config, meta1 = Number(c.metaReserva) || 0, meta2 = Number(c.metaReserva2) || 0;
+  if (!meta1 || reservaAntes < meta1) return { reserva: sobra, investir: 0, folga: 0 };
+  const investir = Math.min(sobra, Number(c.investirMensal) || 0);
+  const folga = Math.min(sobra - investir, Number(c.folgaCaixa) || 0);
+  let reserva = r2(sobra - investir - folga);
+  if (!meta2 || reservaAntes >= meta2) return { reserva: 0, investir: r2(investir + reserva), folga };
+  reserva = Math.min(reserva, r2(meta2 - reservaAntes));
+  return { reserva, investir: r2(sobra - folga - reserva), folga };
+}
+const guardadoNoMes = m => soma(L().filter(l => ehRes(l) && noMes(l, m)), l => l.valor);
+const investidoNoMes = m => soma(L().filter(l => ehInv(l) && noMes(l, m)), l => l.valor);
+function reservaAte(m) { // reserva no início do mês m
+  return r2((Number(S.config.reservaInicial) || 0) + soma(L().filter(l => ehRes(l) && l.data < m + '-01'), l => l.valor));
+}
+function metaDoMes(m) { return dividirSobra(sobraPlanoMes(m), reservaAte(m)); }
 function planoGuardar() {
-  const atual = mesDe(hoje());
-  const ini = [mesDe(S.config.dataInicial), atual].sort()[0];
-  const meta = Number(S.config.metaReserva) || 0;
-  let acc = Number(S.config.reservaInicial) || 0, atinge = null;
-  const rd = resumoDividas(), fimDiv = rd.fim && rd.abertas ? addMes(rd.fim, 1) : atual;
-  const linhas = [];
-  for (let m = ini, n = 0; n < 48; m = addMes(m, 1), n++) {
-    const plano = metaGuardarMes(m), real = guardadoNoMes(m);
-    acc = r2(acc + (m < atual ? real : m === atual ? Math.max(real, plano) : plano));
-    if (!atinge && meta > 0 && acc >= meta) atinge = m;
-    linhas.push({ m, plano, real, acc, passado: m < atual, atual: m === atual });
-    if (m >= atual && ((atinge && m >= addMes(atinge, 2) && m >= fimDiv) || (!atinge && n >= 23))) break;
+  const atual = mesDe(hoje()), c = S.config;
+  const ini = [mesDe(c.dataInicial), atual].sort()[0];
+  const meta = Number(c.metaReserva) || 0, meta2 = Number(c.metaReserva2) || 0, mini = Number(c.miniReserva) || 0;
+  let acc = Number(c.reservaInicial) || 0, inv = 0;
+  const marcos = { mini: null, meta: null, meta2: null };
+  const rd = resumoDividas();
+  const fimDiv = rd.abertas ? (rd.fim || null) : null;
+  const linhas = []; let mostrouTudo = false;
+  for (let m = ini, n = 0; n < 72; m = addMes(m, 1), n++) {
+    const sobra = sobraPlanoMes(m), div = dividirSobra(sobra, acc);
+    const realR = guardadoNoMes(m), realI = investidoNoMes(m);
+    let dR, dI;
+    if (m < atual) { dR = realR; dI = realI; }
+    else if (m === atual) { dR = Math.max(realR, div.reserva); dI = Math.max(realI, div.investir); }
+    else { dR = div.reserva; dI = div.investir; }
+    acc = r2(acc + dR); inv = r2(inv + dI);
+    if (!marcos.mini && mini > 0 && acc >= mini) marcos.mini = m;
+    if (!marcos.meta && meta > 0 && acc >= meta) marcos.meta = m;
+    if (!marcos.meta2 && meta2 > 0 && acc >= meta2) marcos.meta2 = m;
+    const fimTabela = m >= atual && ((marcos.meta && m > marcos.meta && (!fimDiv || m > fimDiv)) || (!marcos.meta && n >= 24));
+    if (!mostrouTudo) linhas.push({ m, reserva: dR, investir: dI, folga: div.folga, acc, inv, passado: m < atual, atual: m === atual });
+    if (fimTabela) mostrouTudo = true;
+    if (mostrouTudo && (!meta2 || marcos.meta2)) break; // continua calculando só para achar o mês da meta 2
   }
-  return { linhas, atinge, meta };
+  return { linhas, marcos, meta, meta2, mini, fimDiv, atinge: marcos.meta };
+}
+function fasesPlano(pg) {
+  const c = S.config, f = [];
+  const res = reservaTotal(), rd = resumoDividas();
+  if (pg.mini) f.push({ t: 'Reserva inicial', d: `Juntar ${R(pg.mini)} para imprevistos`, quando: pg.marcos.mini, ok: res >= pg.mini });
+  if (S.dividas.length) f.push({ t: 'Quitar as dívidas', d: 'Sobra vai para quitar mais rápido (juros de 25% ao mês)', quando: rd.abertas ? rd.fim : null, ok: rd.abertas === 0 });
+  if (pg.meta) f.push({ t: 'Reserva de emergência', d: `Completar ${R(pg.meta)}`, quando: pg.marcos.meta, ok: res >= pg.meta });
+  if (pg.meta2) f.push({ t: 'Reserva completa + investir', d: `Chegar a ${R(pg.meta2)} e investir ${R(c.investirMensal)}/mês`, quando: pg.marcos.meta2, ok: res >= pg.meta2 });
+  if (Number(c.investirMensal) > 0) f.push({ t: 'Investir e viver bem', d: 'Investimentos de longo prazo todo mês', quando: null, ok: false });
+  const i = f.findIndex(x => !x.ok);
+  f.forEach((x, k) => { x.atual = k === i; });
+  return f;
 }
 
 function sobraPrevista(m) {
@@ -536,7 +602,7 @@ function telaInicio() {
         <span class="mini-top">${tile(ico('cofre'), 'reserva')}<span class="small muted">Reserva</span></span>
         <span class="mid num">${pctTxt(pRes)}</span>
         <span class="bar"><i style="width:${(pRes * 100).toFixed(1)}%"></i></span>
-        <span class="small muted">mês: ${R(guardadoNoMes(m))} de ${R(metaGuardarMes(m))}</span>
+        <span class="small muted">mês: ${R(guardadoNoMes(m))} de ${R(metaDoMes(m).reserva)}</span>
       </a>
     </div>
       </div>
@@ -699,42 +765,68 @@ function telaMais() {
 }
 
 function telaReserva() {
-  const res = reservaTotal(), meta = Number(S.config.metaReserva) || 0;
-  const p = meta > 0 ? Math.min(1, res / meta) : 0;
-  const sp = sobraPrevista(mesDe(hoje()));
-  const mA = mesDe(hoje()), metaMes = metaGuardarMes(mA), guardMes = guardadoNoMes(mA), faltaMes = r2(metaMes - guardMes);
-  const pg = planoGuardar();
+  const res = reservaTotal(), meta = Number(S.config.metaReserva) || 0, meta2 = Number(S.config.metaReserva2) || 0;
+  const alvo = meta2 && res >= meta ? meta2 : meta;
+  const p = alvo > 0 ? Math.min(1, res / alvo) : 0;
+  const mA = mesDe(hoje()), nomeM = MESES_L[Number(mA.slice(5)) - 1];
+  const dm = metaDoMes(mA), guardMes = guardadoNoMes(mA), invMes = investidoNoMes(mA);
+  const faltaRes = r2(dm.reserva - guardMes), faltaInv = r2(dm.investir - invMes);
+  const pg = planoGuardar(), fases = fasesPlano(pg);
+  const inv = investTotal(), temInv = inv > 0 || Number(S.config.investirMensal) > 0;
+  const vb = catPorId('viverbem');
   const movs = L().filter(l => l.tipo === 'reserva').sort((a, b) => b.data.localeCompare(a.data));
   return {
     titulo: 'Reserva',
     html: `
     <section class="card resumo-anel">
-      <div class="anel-box">${anel(p)}<div class="anel-txt"><b>${pctTxt(p)}</b><small>da meta</small></div></div>
+      <div class="anel-box">${anel(p)}<div class="anel-txt"><b>${pctTxt(p)}</b><small>${alvo === meta2 ? 'da meta 2' : 'da meta'}</small></div></div>
       <div class="anel-info">
-        <div><span class="small muted">Total guardado</span><b class="num big2">${R(res)}</b></div>
-        <div><span class="small muted">Meta</span><b class="num">${R(meta)}</b></div>
-        <div><span class="small muted">Falta</span><b class="num">${R(Math.max(0, meta - res))}</b></div>
+        <div><span class="small muted">Reserva de emergência</span><b class="num big2">${R(res)}</b></div>
+        <div><span class="small muted">${alvo === meta2 ? 'Meta 2 (6 meses)' : 'Meta'}</span><b class="num">${R(alvo)}</b></div>
+        ${temInv ? `<div><span class="small muted">Investimentos</span><b class="num">${R(inv)}</b></div>` : `<div><span class="small muted">Falta</span><b class="num">${R(Math.max(0, alvo - res))}</b></div>`}
       </div>
     </section>
+
+    ${fases.length ? `<section class="card"><h2>Seu plano</h2><ol class="fases">${fases.map((f, k) => `
+      <li class="${f.ok ? 'ok' : ''} ${f.atual ? 'atual' : ''}"><span class="fase-n">${f.ok ? ico('check') : k + 1}</span>
+      <span class="fase-tx"><b>${f.t}</b><small>${f.d}</small></span>
+      <span class="fase-q">${f.ok ? 'feito' : f.quando ? nomeMes(f.quando) : ''}</span></li>`).join('')}</ol></section>` : ''}
+
+    <section class="card">
+      <h2>Este mês (${nomeM})</h2>
+      <div class="kv"><span>${ico('guardar')} Reserva</span><b class="num">${R(guardMes)} <span class="muted small">de ${R(dm.reserva)}</span></b></div>
+      ${dm.investir > 0 || invMes > 0 ? `<div class="kv"><span>${ico('grafico')} Investir</span><b class="num">${R(invMes)} <span class="muted small">de ${R(dm.investir)}</span></b></div>` : ''}
+      ${dm.folga > 0 ? `<div class="kv"><span class="muted">Folga no caixa</span><b class="num">${R(dm.folga)}</b></div>` : ''}
+      ${vb ? `<div class="kv"><span>🌟 Viver bem</span><b class="num">${R(gastoCat('viverbem', mA))} <span class="muted small">de ${R(vb.limite)}</span></b></div>` : ''}
+      ${faltaRes > 0 ? `<button class="btn primary full" data-a="reserva-dep" data-cent="${Math.round(faltaRes * 100)}" style="margin-top:12px">${ico('guardar')} Guardar o que falta: ${R(faltaRes)}</button>` : dm.reserva > 0 ? '<p class="pos" style="margin:10px 0 0;font-weight:600">✓ Reserva do mês guardada</p>' : ''}
+      ${faltaInv > 0 ? `<button class="btn full" data-a="invest-dep" data-cent="${Math.round(faltaInv * 100)}" style="margin-top:10px">${ico('grafico')} Investir o que falta: ${R(faltaInv)}</button>` : ''}
+      <p class="small muted" style="margin:10px 0 0">${Number(S.config.guardarMensal) > 0 ? `Valor fixo de ${R(S.config.guardarMensal)}/mês.` : 'Pelo plano: entradas garantidas − limites das categorias − dívidas do mês.'} Entradas incertas só contam quando chegam.</p>
+    </section>
+
     <div class="acoes2">
       <button class="btn big primary" data-a="reserva-dep">${ico('guardar')} Depositar</button>
       <button class="btn big card-btn" data-a="reserva-ret">${ico('gasto')} Retirar</button>
     </div>
+    ${temInv ? `<div class="acoes2">
+      <button class="btn card-btn" data-a="invest-dep">${ico('grafico')} Investir</button>
+      <button class="btn card-btn" data-a="invest-ret">${ico('gasto')} Resgatar investimento</button>
+    </div>` : ''}
+
     <section class="card">
-      <div class="card-head"><h2>Guardar em ${MESES_L[Number(mA.slice(5)) - 1]}</h2>${faltaMes <= 0 && metaMes > 0 ? '<span class="tag green">meta do mês ok</span>' : ''}</div>
-      <div class="resumo-gasto"><span class="mid num">${R(guardMes)}</span><span class="muted small num">de ${R(metaMes)} planejados</span></div>
-      <div class="bar thick"><i style="width:${metaMes > 0 ? Math.min(100, guardMes / metaMes * 100).toFixed(1) : 0}%"></i></div>
-      ${faltaMes > 0 ? `<button class="btn primary full" data-a="reserva-dep" data-cent="${Math.round(faltaMes * 100)}" style="margin-top:14px">${ico('guardar')} Guardar o que falta: ${R(faltaMes)}</button>` : ''}
-      <div class="kv" style="margin-top:10px"><span class="muted">Sobra prevista do mês</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
-      <p class="small muted" style="margin:4px 0 0">${Number(S.config.guardarMensal) > 0 ? `Valor fixo de ${R(S.config.guardarMensal)}/mês (muda em Configurações › Geral).` : 'Calculado pelo plano: entradas − limites das categorias − dívidas do mês.'} Depósitos saem do caixa e entram na reserva.</p>
+      <h2>Mês a mês</h2>
+      <p style="margin:-4px 0 10px">${pg.marcos.meta ? `Reserva de <b>${R(meta)}</b> completa em <b>${nomeMesLongo(pg.marcos.meta)}</b>${pg.marcos.meta2 ? `; reserva de 6 meses (<b>${R(meta2)}</b>) em <b>${nomeMesLongo(pg.marcos.meta2)}</b>` : ''}.` : meta > 0 ? 'No ritmo atual, a meta ainda não é atingida nos próximos anos.' : 'Defina a meta em Configurações › Geral.'}</p>
+      <div class="tabela-wrap"><table class="tabela tab-res"><thead><tr><th>Mês</th><th>Reserva</th>${temInv ? '<th>Investir</th>' : ''}<th>Total</th></tr></thead><tbody>
+      ${pg.linhas.map(x => `<tr class="${x.atual ? 'atual' : ''}"><td>${nomeMes(x.m)}${x.m === pg.marcos.meta || x.m === pg.marcos.meta2 ? ' 🎯' : ''}</td><td class="num">${R(x.reserva)}</td>${temInv ? `<td class="num">${R(x.investir)}</td>` : ''}<td class="num">${R(x.acc)}</td></tr>`).join('')}
+      </tbody></table></div>
     </section>
+
     <section class="card">
-      <h2>Plano de guardar</h2>
-      <p style="margin:-4px 0 10px">${pg.atinge ? `No ritmo do plano, a meta de <b>${R(meta)}</b> fica completa em <b>${nomeMesLongo(pg.atinge)}</b>.` : meta > 0 ? 'No ritmo atual, a meta ainda não é atingida nos próximos 2 anos.' : 'Defina a meta em Configurações › Geral.'}</p>
-      <table class="tabela"><thead><tr><th>Mês</th><th>Guardar</th><th>Total previsto</th></tr></thead><tbody>
-      ${pg.linhas.map(x => `<tr class="${x.atual ? 'atual' : ''}"><td>${nomeMes(x.m)}${x.m === pg.atinge ? ' 🎯' : ''}</td><td class="num">${x.passado ? `${R(x.real)} <span class="muted small">guardado</span>` : R(x.plano)}</td><td>${R(x.acc)}</td></tr>`).join('')}
-      </tbody></table>
+      <h2>Onde deixar o dinheiro</h2>
+      <div class="kv"><span><b>Reserva</b><br><span class="small muted">Tesouro Selic / Tesouro Reserva ou CDB com liquidez diária ≥ 100% do CDI (banco grande, FGC)</span></span></div>
+      <div class="kv"><span><b>Investimentos</b><br><span class="small muted">Longo prazo: Tesouro IPCA+ ou CDB/LCI de prazo maior. Ações e cripto só depois da reserva completa.</span></span></div>
+      <div class="kv"><span><b>Evitar</b><br><span class="small muted">Poupança (rende menos) e deixar a reserva parada na conta.</span></span></div>
     </section>
+
     <section class="card"><h2>Movimentações</h2>
       ${movs.length ? `<ul class="lista">${movs.map(itemLanc).join('')}</ul>` : '<p class="vazio">Nenhum depósito ainda. Toque em Depositar quando guardar dinheiro.</p>'}
     </section>`
@@ -754,7 +846,7 @@ function itemLanc(l) {
     const t = TIPO_INFO[l.tipo]; ic = t.ic;
     if (l.tipo === 'entrada') { titulo = l.obs || 'Entrada'; sinal = '+'; cls = 'pos'; }
     else if (l.tipo === 'divida') { titulo = l.obs || 'Pagamento de dívida'; sinal = '−'; }
-    else if (l.tipo === 'reserva') { titulo = l.valor >= 0 ? 'Depósito na reserva' : 'Retirada da reserva'; sinal = l.valor >= 0 ? '' : '−'; cls = l.valor >= 0 ? 'pos' : ''; }
+    else if (l.tipo === 'reserva') { titulo = l.pote === 'inv' ? (l.valor >= 0 ? 'Investimento' : 'Resgate de investimento') : l.valor >= 0 ? 'Depósito na reserva' : 'Retirada da reserva'; ic = l.pote === 'inv' ? '📈' : ic; sinal = l.valor >= 0 ? '' : '−'; cls = l.valor >= 0 ? 'pos' : ''; }
     else { titulo = 'Ajuste de caixa'; sinal = l.valor >= 0 ? '+' : '−'; }
   }
   const sub = [quando(l.data), l.tipo === 'gasto' || l.tipo === 'reserva' || l.tipo === 'ajuste' ? l.obs : ''].filter(Boolean).map(esc).join(' · ');
@@ -920,8 +1012,11 @@ function telaGeral() {
     </section>
     <section class="card stack">
       <h2>Plano de guardar</h2>
-      ${fNum('config.guardarMensal', c.guardarMensal, 'Guardar por mês (R$)')}
-      <p class="small muted" style="margin:0">Deixe 0,00 para o app calcular sozinho a cada mês: entradas − limites das categorias − dívidas do mês.</p>
+      ${fNum('config.guardarMensal', c.guardarMensal, 'Valor fixo por mês (R$)')}
+      <p class="small muted" style="margin:0">Deixe 0,00 para o app calcular sozinho: entradas garantidas − limites das categorias − dívidas do mês.</p>
+      <div class="fgrid">${fNum('config.miniReserva', c.miniReserva, 'Reserva inicial (R$)')}${fNum('config.metaReserva2', c.metaReserva2, 'Meta 2: reserva completa (R$)')}</div>
+      <div class="fgrid">${fNum('config.investirMensal', c.investirMensal, 'Investir por mês após a meta (R$)')}${fNum('config.folgaCaixa', c.folgaCaixa, 'Folga no caixa após a meta (R$)')}</div>
+      <p class="small muted" style="margin:0">Até a meta da reserva, toda a sobra vai para ela. Depois, vai o valor de investir e a folga, e o resto completa a meta 2. Com a meta 2 completa, o resto também vai para investimentos.</p>
     </section>`
   };
 }
@@ -1022,7 +1117,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- teclado numérico ---------- */
 let KP = null;
-const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', fixa: 'Valor recebido', conta: 'Valor pago' };
+const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', fixa: 'Valor recebido', conta: 'Valor pago' };
 function abrirKeypad(opts) {
   KP = { cent: 0, modo: 'gasto', cat: null, ...opts };
   let acao;
@@ -1032,7 +1127,7 @@ function abrirKeypad(opts) {
       <div class="catgrid ${KP.cat ? 'one' : ''}">${lista.map(c => `<button class="catbtn" data-a="kp-salvar" data-cat="${esc(c.id)}"><span>${esc(c.icone)}</span>${KP.cat ? 'Salvar em ' : ''}${esc(c.nome)}</button>`).join('')}</div>
       ${KP.cat ? '<button class="link full" data-a="kp-todas" style="width:100%;margin:-6px 0 6px">Escolher outra categoria</button>' : ''}`;
   } else {
-    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
+    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
   const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : 'Observação (opcional)';
   abrirSheet(`
@@ -1078,6 +1173,8 @@ function salvarKP(cat) {
   } else if (k.modo === 'livre') { l = addLanc({ tipo: 'entrada', valor, data, obs: obs || 'Entrada avulsa' }); msg = `Entrada de ${R(valor)}`; }
   else if (k.modo === 'dep') { l = addLanc({ tipo: 'reserva', valor, data, obs }); msg = `${R(valor)} guardado na reserva`; }
   else if (k.modo === 'ret') { l = addLanc({ tipo: 'reserva', valor: -valor, data, obs }); msg = `${R(valor)} retirado da reserva`; }
+  else if (k.modo === 'idep') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor, data, obs }); msg = `${R(valor)} investido`; }
+  else if (k.modo === 'iret') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor: -valor, data, obs }); msg = `${R(valor)} resgatado`; }
   else if (k.modo === 'conta') { const c = catPorId(k.cat); l = addLanc({ tipo: 'gasto', valor, data, cat: k.cat, obs: obs || 'Conta fixa', ref: { conta: k.cat, mes: k.mes } }); msg = `${c ? c.nome : 'Conta'} paga: ${R(valor)}`; }
   else if (k.modo === 'fixa') { const e = S.entradas.find(x => x.id === k.entrada); l = addLanc({ tipo: 'entrada', valor, data, obs: e ? e.nome : 'Entrada', ref: { entrada: k.entrada, mes: k.mes } }); msg = `Recebido ${R(valor)}`; }
   fecharSheet();
@@ -1208,6 +1305,8 @@ const ACOES = {
 
   'reserva-dep': el => abrirKeypad({ modo: 'dep', cent: Number(el.dataset.cent) || 0 }),
   'reserva-ret': () => abrirKeypad({ modo: 'ret' }),
+  'invest-dep': el => abrirKeypad({ modo: 'idep', cent: Number(el.dataset.cent) || 0 }),
+  'invest-ret': () => abrirKeypad({ modo: 'iret' }),
 
   'notif-ativar': async () => {
     try { await Notification.requestPermission(); } catch (e) { }

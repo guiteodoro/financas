@@ -487,3 +487,23 @@ main > * { min-width: 0; }
 @media (min-width: 1000px) and (prefers-reduced-motion: reduce) { #sheet { animation: none; } }
 
 .card-btn { background: var(--card); box-shadow: var(--shadow); }
+
+/* fases do plano */
+.fases { list-style: none; margin: 0; padding: 0; position: relative; }
+.fases li { display: flex; align-items: center; gap: 12px; padding: 10px 0; position: relative; }
+.fases li + li::before { content: ""; position: absolute; left: 17px; top: -10px; height: 20px; width: 2px; background: var(--line); }
+.fase-n { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 700; background: var(--soft); color: var(--muted); position: relative; z-index: 1; }
+.fase-n .ico { width: 18px; height: 18px; stroke-width: 2.6; }
+.fases li.ok .fase-n { background: var(--accent-soft); color: var(--accent); }
+.fases li.atual .fase-n { background: var(--brand); color: #fff; box-shadow: 0 0 0 4px var(--accent-soft); }
+.fase-tx { flex: 1; min-width: 0; }
+.fase-tx b { display: block; font-weight: 650; }
+.fase-tx small { color: var(--muted); font-size: 13px; }
+.fases li.ok .fase-tx b { color: var(--muted); }
+.fase-q { font-size: 13px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.fases li.atual .fase-q { color: var(--accent); }
+.kv .ico { width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; color: var(--accent); }
+.tabela-wrap { overflow-x: auto; }
+.tab-res { font-size: 13px; }
+.tab-res th, .tab-res td { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.tab-res td:first-child { white-space: nowrap; }

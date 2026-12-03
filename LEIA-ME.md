@@ -12,7 +12,7 @@ Aplicativo de celular (PWA) para o controle financeiro da família. Funciona **s
 | **+ Entrada** | Lista as entradas fixas do mês para marcar como **Recebido** (ou "Outro valor"), além de entradas avulsas. |
 | **Adega** | Quanto ainda dá para gastar **hoje** (limite diário), no **envelope atual** (1º envelope do dia 5 ao 19 e 2º do dia 20 ao dia 4) e no **mês**. |
 | **Dívidas** | Mostra mês a mês quais dívidas pagam só juros e quais quitar, com os botões **Paguei juros** e **Quitei** (sempre pelo valor cheio). Também mostra quanto já foi quitado, quanto falta, o término previsto e a tabela do plano. |
-| **Mais › Reserva** | Meta, barra de progresso, depósitos e retiradas. |
+| **Mais › Reserva** | O plano em fases (reserva inicial → quitar dívidas → reserva de emergência → reserva de 6 meses + investir), quanto guardar e investir no mês, tabela mês a mês, onde deixar o dinheiro, depósitos, retiradas e investimentos. |
 | **Mais › Histórico** | Resumo de cada mês e todos os lançamentos. Toque num lançamento para **corrigir ou excluir**. |
 | **Mais › Lembretes** | Notificações e lembretes na agenda do celular (vencimentos e dias 5 e 20). |
 | **Mais › Backup** | Exporta e importa todos os dados em JSON. |
@@ -95,6 +95,7 @@ Como os dados ficam só no celular, **apagar os dados do navegador, desinstalar 
 - **Sobra prevista do mês** = caixa atual + entradas que ainda faltam receber − o que ainda resta dos limites das categorias − parcelas de dívidas ainda não pagas no mês. É o que deve sobrar para guardar no fim do mês. O texto "Pelo plano do mês" mostra o cálculo teórico (entradas − limites − dívidas).
 - Categorias marcadas como **Acumula sobra** (ex.: gás) vão somando o limite mês a mês até a compra.
 - **Dívidas:** no mês de quitação, a dívida aparece como **QUITAR** (valor cheio) no lugar dos juros. As demais aparecem como **só juros**. Se você quitar antes, o app recalcula o plano. Se não quitar no mês previsto, ela aparece como **atrasada**.
+- **Plano de guardar:** sobra do mês = entradas garantidas − limites das categorias (inclusive "Viver bem") − dívidas do mês. Entradas marcadas como incertas só contam quando chegam. Até a meta da reserva, toda a sobra vai para ela. Depois, vai o valor de investir e a folga do caixa, e o resto completa a meta 2. Tudo editável em Configurações › Geral › Plano de guardar.
 - **Adega:** o limite de hoje volta ao valor diário todo dia. O envelope 1 vai do dia 5 ao dia 19, e o envelope 2 vai do dia 20 ao dia 4 do mês seguinte.
 
 ---
