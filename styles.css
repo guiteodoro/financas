@@ -550,3 +550,11 @@ main > * { min-width: 0; }
 .hero-cof { display: grid; gap: 2px; }
 .cof-nome { grid-template-columns: 80px 1fr; }
 .hero-cof .kv b { white-space: nowrap; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--soft); }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; }
+.seg span { display: block; text-align: center; padding: 12px; border-radius: 10px; font-weight: 650; color: var(--muted); cursor: pointer; }
+.seg input:checked + span { background: var(--card); color: var(--accent); box-shadow: var(--shadow); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); }
+#form-cof:not(.despesa) .so-despesa, #form-cof.despesa .so-guardar { display: none; }
+.btn.pagar { background: var(--accent-soft); color: var(--accent); }

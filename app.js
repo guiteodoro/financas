@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.7.0';
+const VERSAO_APP = '1.8.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -432,6 +432,10 @@ function proximos(dias = 7) {
       if (!x.lanc && x.data >= t && x.data <= fim) out.push({ data: x.data, tipo: 'receber', ic: '💵', valor: x.e.valor, titulo: `${x.e.incerta ? 'Talvez receber' : 'Receber'}: ${x.e.nome}`, id: x.e.id, mes: m, incerta: !!x.e.incerta });
     }
   }
+  for (const c of S.cofrinhos || []) {
+    if (c.tipo !== 'despesa' || c.pagoEm || !c.prazo || c.prazo > fim) continue;
+    out.push({ data: c.prazo, tipo: 'cofre', vencido: c.prazo < t, ic: c.icone || '🐷', valor: Number(c.meta) || 0, titulo: `Pagar ${c.nome}`, id: c.id });
+  }
   return out.sort((a, b) => a.data.localeCompare(b.data) || (a.tipo === 'receber') - (b.tipo === 'receber'));
 }
 function lembretesParaNotificar() {
@@ -448,6 +452,12 @@ function removerLanc(id) {
   const i = S.lancamentos.findIndex(l => l.id === id);
   if (i < 0) return;
   const l = S.lancamentos[i];
+  if (l.ref && l.ref.cofre) { // pagamento de despesa de cofrinho: desfaz a baixa e devolve ao cofrinho
+    const c = (S.cofrinhos || []).find(x => x.id === l.ref.cofre);
+    if (c && c.gastoId === l.id) { c.pagoEm = null; c.gastoId = null; }
+    S.lancamentos = S.lancamentos.filter(x => !(x.ref && x.ref.cofrePag === l.id) && x.id !== l.id);
+    return;
+  }
   if (l.ref && l.ref.divida) {
     const d = S.dividas.find(x => x.id === l.ref.divida);
     if (d) {
@@ -538,9 +548,10 @@ function barraCat(c, m) {
     </span></button>`;
 }
 function itemProximo(p) {
-  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'receber' ? (p.incerta ? '<span class="tag warn">incerta</span>' : '<span class="tag green">entrada</span>') : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
+  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'cofre' ? '<span class="tag warn">cofrinho</span>' : p.tipo === 'receber' ? (p.incerta ? '<span class="tag warn">incerta</span>' : '<span class="tag green">entrada</span>') : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
   let attrs = '';
   if (p.tipo === 'divida') attrs = `data-a="ir-divida" data-mes="${p.mes}"`;
+  else if (p.tipo === 'cofre') attrs = `data-a="cof-pagar" data-id="${esc(p.id)}"`;
   else if (p.tipo === 'conta') attrs = `data-a="novo-gasto" data-cat="${esc(p.cat)}"`;
   else if (p.tipo === 'receber') attrs = `data-a="nova-entrada"`;
   else attrs = `data-a="ir" data-r="adega"`;
@@ -1272,7 +1283,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- teclado numérico ---------- */
 let KP = null;
-const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', cdep: 'Guardar no cofrinho', cret: 'Tirar do cofrinho', fixa: 'Valor recebido', conta: 'Valor pago' };
+const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', cdep: 'Guardar no cofrinho', cret: 'Tirar do cofrinho', cpag: 'Pagar despesa', fixa: 'Valor recebido', conta: 'Valor pago' };
 function abrirKeypad(opts) {
   KP = { cent: 0, modo: 'gasto', cat: null, ...opts };
   let acao;
@@ -1282,7 +1293,7 @@ function abrirKeypad(opts) {
       <div class="catgrid ${KP.cat ? 'one' : ''}">${lista.map(c => `<button class="catbtn" data-a="kp-salvar" data-cat="${esc(c.id)}"><span>${esc(c.icone)}</span>${KP.cat ? 'Salvar em ' : ''}${esc(c.nome)}</button>`).join('')}</div>
       ${KP.cat ? '<button class="link full" data-a="kp-todas" style="width:100%;margin:-6px 0 6px">Escolher outra categoria</button>' : ''}`;
   } else {
-    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'cdep' ? 'Guardar' : KP.modo === 'cret' ? 'Tirar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
+    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'cdep' ? 'Guardar' : KP.modo === 'cret' ? 'Tirar' : KP.modo === 'cpag' ? 'Lançar despesa paga' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
   const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : KP.cat === 'outros' ? 'O que foi? (obrigatório)' : 'Descrição (opcional)';
   abrirSheet(`
@@ -1337,6 +1348,13 @@ function salvarKP(cat) {
   else if (k.modo === 'idep') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor, data, obs }); msg = `${R(valor)} investido`; }
   else if (k.modo === 'cdep') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor, data, obs }); msg = `${R(valor)} guardado no cofrinho`; }
   else if (k.modo === 'cret') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor: -valor, data, obs }); msg = `${R(valor)} tirado do cofrinho`; }
+  else if (k.modo === 'cpag') {
+    const c = cofPorId(k.cofre), usar = Math.min(Math.max(0, cofInfo(c).saldo), valor);
+    l = addLanc({ tipo: 'gasto', valor, data, cat: 'outros', obs: obs || c.nome, ref: { cofre: c.id } });
+    if (usar > 0) addLanc({ tipo: 'reserva', pote: 'cof', cofre: c.id, valor: -usar, data, obs: `Pagamento: ${c.nome}`, ref: { cofrePag: l.id } });
+    c.pagoEm = data; c.gastoId = l.id;
+    msg = `${c.nome} pago: ${R(valor)}${usar ? ` (${R(usar)} saiu do cofrinho)` : ''}`;
+  }
   else if (k.modo === 'iret') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor: -valor, data, obs }); msg = `${R(valor)} resgatado`; }
   else if (k.modo === 'conta') { const c = catPorId(k.cat); l = addLanc({ tipo: 'gasto', valor, data, cat: k.cat, obs: obs || 'Conta fixa', ref: { conta: k.cat, mes: k.mes } }); msg = `${c ? c.nome : 'Conta'} paga: ${R(valor)}`; }
   else if (k.modo === 'fixa') { const e = S.entradas.find(x => x.id === k.entrada); l = addLanc({ tipo: 'entrada', valor, data, obs: e ? e.nome : 'Entrada', ref: { entrada: k.entrada, mes: k.mes } }); msg = `Recebido ${R(valor)}`; }
@@ -1642,6 +1660,7 @@ function baixarICS() {
       evs.push({ data: i.data, titulo: `${i.acao === 'quitar' ? 'QUITAR' : 'Juros'} ${i.d.nome} – ${R(i.valor)}`, desc: i.acao === 'quitar' ? 'Quitação pelo valor cheio (no lugar dos juros).' : 'Pagar só os juros.' });
     }
     for (const c of S.categorias) if (c.dia) { const d = dataNoMes(m, c.dia); if (d >= t) evs.push({ data: d, titulo: `${c.nome} – ${R(c.limite)}`, desc: 'Vencimento' }); }
+    if (k === 0) for (const c of S.cofrinhos || []) if (c.tipo === 'despesa' && !c.pagoEm && c.prazo && c.prazo >= t) evs.push({ data: c.prazo, titulo: `Pagar ${c.nome} – ${R(c.meta)}`, desc: 'Despesa do cofrinho' });
     const a = S.config.adega;
     for (const [dia, v] of [[a.dia1, a.env1], [a.dia2, a.env2]]) { const d = dataNoMes(m, dia); if (d >= t) evs.push({ data: d, titulo: `Separar dinheiro – envelope adega ${R(v)}`, desc: 'Dia de separar o dinheiro do envelope da adega e das contas.' }); }
   }
