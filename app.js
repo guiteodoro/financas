@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.5.2';
+const VERSAO_APP = '1.6.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -67,6 +67,7 @@ function padrao() {
       metaReserva2: 0,     // meta 2: reserva completa (ex.: 6 meses de despesas)
       investirMensal: 0,   // depois da meta 1: quanto vai para investimentos por mês
       folgaCaixa: 0,       // depois da meta 1: quanto fica de folga no caixa por mês
+      limiteDividas: 0,    // valor fixo por mês para dívidas (juros + quitações). 0 = meses escolhidos à mão
       adega: { diario: 0, dia1: 5, env1: 0, dia2: 20, env2: 0 },
       ultimoBackup: null
     },
@@ -99,6 +100,7 @@ function migrar(s) {
   s.entradas.forEach(e => { if (e.incerta === undefined) e.incerta = !!e.mes; });
   aplicarPlanoAcelerado(s);
   ajustePlanoAcelerado2(s);
+  ajustePlanoLimite(s);
   s.versao = 1;
   return s;
 }
@@ -126,6 +128,13 @@ function ajustePlanoAcelerado2(s) {
   const i = s.dividas.find(d => d.id === 'I');
   if (i && !i.quitadaEm && i.quitarEm === '2027-01') i.quitarEm = '2027-02';
   s.config.planoAcelerado2 = true;
+}
+
+// Ajuste (dez/2026): em vez de meses fixos, um limite fixo por mês para as dívidas.
+function ajustePlanoLimite(s) {
+  if (!s.config.planoAcelerado || s.config.planoLimite) return;
+  s.config.limiteDividas = 1431;
+  s.config.planoLimite = true;
 }
 
 function carregar() {
@@ -220,7 +229,32 @@ function contasFixasDoMes(m) {
 }
 
 /* ---------- dívidas ---------- */
-const mesQuitacao = d => d.quitadaEm ? mesDe(d.quitadaEm) : (d.quitarEm || null);
+// Plano automático pelo limite: todo mês paga os juros das abertas e usa o que sobra do
+// limite para quitar as menores que couberem (quitar custa valor − juros, porque substitui os juros).
+let cacheAuto = null;
+function planoAuto() {
+  const lim = Number(S.config.limiteDividas) || 0;
+  if (!lim) return null;
+  const k = lim + '|' + hoje() + '|' + JSON.stringify(S.dividas.map(d => [d.id, d.valor, d.juros, d.quitadaEm, d.jurosPagos]));
+  if (cacheAuto && cacheAuto.k === k) return cacheAuto.r;
+  const r = {};
+  let abertas = S.dividas.filter(d => !d.quitadaEm), m = mesDe(hoje());
+  for (let n = 0; abertas.length && n < 60; n++, m = addMes(m, 1)) {
+    const jaQuitadas = n === 0 ? soma(S.dividas.filter(d => d.quitadaEm && mesDe(d.quitadaEm) === m), d => d.valor) : 0;
+    let disp = lim - soma(abertas, d => d.juros) - jaQuitadas;
+    const cand = abertas.filter(d => !(n === 0 && d.jurosPagos[m])).sort((a, b) => Number(a.valor) - Number(b.valor) || String(a.id).localeCompare(String(b.id)));
+    for (const d of cand) { const custo = Number(d.valor) - Number(d.juros); if (custo <= disp + 0.001) { r[d.id] = m; disp -= custo; } }
+    abertas = abertas.filter(d => !r[d.id]);
+  }
+  cacheAuto = { k, r };
+  return r;
+}
+const modoLimite = () => (Number(S.config.limiteDividas) || 0) > 0;
+function mesQuitacao(d) {
+  if (d.quitadaEm) return mesDe(d.quitadaEm);
+  const a = planoAuto();
+  return a ? (a[d.id] || null) : (d.quitarEm || null);
+}
 
 function planoMes(m) {
   const atual = mesDe(hoje());
@@ -232,7 +266,7 @@ function planoMes(m) {
     if (!d.quitadaEm && mq && mq < m && m > atual) continue;
     const quitar = !!d.quitadaEm || (mq && mq <= m);
     const valor = quitar ? Number(d.valor) : Number(d.juros);
-    const dia = quitar && mq === m && d.diaQuitacao ? d.diaQuitacao : d.dia;
+    const dia = quitar && mq === m && d.diaQuitacao && !modoLimite() ? d.diaQuitacao : d.dia;
     const feito = quitar ? !!d.quitadaEm : !!d.jurosPagos[m];
     itens.push({
       d, m, acao: quitar ? 'quitar' : 'juros', valor, data: dataNoMes(m, dia), feito,
@@ -630,14 +664,15 @@ function contaDividasMes(m) {
   const ents = soma(entradasDoMes(m), valorPrevisto);
   const orc = soma(S.categorias, c => c.limite);
   const livre = r2(ents - orc), total = soma(p, i => i.valor);
-  return { p, quitar, juros, totQ: soma(quitar, i => i.valor), totJ: soma(juros, i => i.valor), total, ents, orc, livre, sobra: r2(livre - total) };
+  const lim = Number(S.config.limiteDividas) || 0;
+  return { p, quitar, juros, totQ: soma(quitar, i => i.valor), totJ: soma(juros, i => i.valor), total, ents, orc, livre, sobra: r2(livre - total), lim };
 }
 function detalheDividasMes(m) {
   const c = contaDividasMes(m);
   if (!c.p.length) return '<section class="card"><p class="vazio">Nenhuma dívida para pagar neste mês.</p></section>';
   const letra = d => esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•');
   const linha = i => `<li class="${i.feito ? 'feito' : ''}"><span class="letra ${i.feito ? 'ok' : ''}">${i.feito ? ico('check') : letra(i.d)}</span>
-    <span class="tx"><b>${esc(i.d.nome)}</b><span>dia ${Number(i.data.slice(8))}${i.acao === 'quitar' ? ` · valor cheio · depois não paga mais ${R(i.d.juros)}/mês` : ` · só juros (25% de ${R(i.d.valor)})`}${i.feito ? ' · pago ✓' : ''}</span></span>
+    <span class="tx"><b>${esc(i.d.nome)}</b><span>dia ${Number(i.data.slice(8))}${i.acao === 'quitar' ? ` · valor cheio no lugar de ${R(i.d.juros)} de juros (custa ${R(i.d.valor - i.d.juros)} a mais) · depois acaba` : ` · só juros (25% de ${R(i.d.valor)})`}${i.feito ? ' · pago ✓' : ''}</span></span>
     <span class="vl">${R(i.valor)}</span></li>`;
   // calendário do mês: entradas e pagamentos na ordem dos dias
   const evs = [
@@ -654,6 +689,19 @@ function detalheDividasMes(m) {
       <div class="kv"><span>Só juros · ${c.juros.length} ${c.juros.length === 1 ? 'dívida' : 'dívidas'}</span><b class="num">${R(c.totJ)}</b></div>
       <div class="kv total"><span><b>Total de dívidas no mês</b></span><b class="num big2">${R(c.total)}</b></div>
     </section>
+
+    ${c.lim ? `<section class="card">
+      <h2>Dentro do seu limite?</h2>
+      <div class="kv"><span>Seu limite para dívidas por mês</span><b class="num">${R(c.lim)}</b></div>
+      <div class="kv"><span>− Juros das que continuam</span><b class="num">${R(c.totJ)}</b></div>
+      <div class="kv"><span>− Quitações (valor cheio)</span><b class="num">${R(c.totQ)}</b></div>
+      <div class="kv total"><span><b>Fica do limite</b></span><b class="num ${c.lim - c.total < 0 ? 'neg' : 'pos'}">${R(c.lim - c.total)}</b></div>
+      <p class="small ${c.lim - c.total < 0 ? 'neg' : 'muted'}" style="margin:8px 0 0">${c.lim - c.total < 0
+        ? 'Este mês passou do limite porque já foram feitos pagamentos além do plano.'
+        : c.quitar.length ? `Primeiro pagam-se os juros. Com o que sobrou do limite (${R(c.lim - c.totJ - soma(c.quitar, i => i.d.juros))} depois dos juros de todas), deu para quitar ${c.quitar.length === 1 ? 'a dívida abaixo' : `as ${c.quitar.length} dívidas abaixo`}. O que fica do limite vai para a reserva.`
+        : 'Este mês só dá para pagar os juros. O que fica do limite vai para a reserva.'}</p>
+      <button class="link" data-a="ir" data-r="cfg-dividas" style="margin-top:8px">Mudar o limite</button>
+    </section>` : ''}
 
     <section class="card">
       <h2>Cabe no orçamento?</h2>
@@ -749,24 +797,32 @@ function telaDividas() {
     <h2 class="sec-t">Plano de quitação</h2>
     <section class="card">
       <div class="tabela-wrap"><table class="tabela tab-res tab-div"><thead><tr><th>Mês</th><th>Quitar</th><th>Juros</th><th>Total</th><th>Sobra</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      ${modoLimite() ? `<p class="small" style="margin:8px 0 0">Limite: <b>${R(S.config.limiteDividas)} por mês</b>. Nenhum mês passa disso.</p>` : ''}
       <p class="small muted" style="margin:8px 0 0">Toque num mês para ver o detalhe. <b>Total</b> = dívidas quitadas pelo valor cheio + juros das outras. <b>Sobra</b> = o que fica depois do orçamento e das dívidas (vai para a reserva). Juros pagos daqui até o fim: <b>${R(jurosPlano)}</b>.</p>
     </section>
     <section class="card explica">
       <h2>Como funciona o plano</h2>
-      <ol>
+      ${modoLimite() ? `<ol>
+        <li>Você define <b>quanto pode pagar de dívidas por mês</b> (hoje: <b>${R(S.config.limiteDividas)}</b>). O app nunca passa desse valor.</li>
+        <li>Primeiro vêm os <b>juros (25%)</b> de todas as dívidas abertas. Eles não diminuem a dívida, só impedem que ela cresça.</li>
+        <li>O que sobra do limite é usado para <b>quitar as dívidas menores que couberem</b>. Quitar é pagar o valor cheio <b>no lugar</b> dos juros dela, então custa só a diferença. Exemplo: uma dívida de R$ 125,00 paga R$ 31,25 de juros; para quitar você paga R$ 125,00, ou seja, R$ 93,75 a mais.</li>
+        <li>Cada dívida quitada para de cobrar juros. Com isso sobra mais do mesmo limite no mês seguinte, e dá para quitar mais, <b>sem aumentar o que você paga</b>.</li>
+        <li>Se o que você pode pagar mudar, mude o limite em Configurações › Dívidas. O plano se refaz sozinho. Se quitar alguma antes, ele também se ajusta.</li>
+        <li>Entradas incertas (como as vendas) não entram na conta.</li>
+      </ol>` : `<ol>
         <li>Todo mês, cada dívida em aberto paga <b>25% de juros</b>. Isso não diminui a dívida, só impede que ela cresça.</li>
         <li>No mês de quitar, você paga o <b>valor cheio</b> no vencimento, <b>no lugar</b> dos juros (não paga os dois).</li>
         <li>Cada dívida quitada tira os juros dela das contas dos meses seguintes. Por isso o total por mês cai com o tempo e a sobra aumenta.</li>
         <li>O orçamento das categorias não muda: as dívidas saem só do que fica livre depois dos gastos do mês.</li>
         <li>Entradas incertas (como as vendas) não entram na conta. Se entrarem, adiante uma quitação.</li>
-      </ol>
-      <p class="small muted" style="margin:6px 0 0">Para mudar o mês de quitação: Mais › Configurações › Dívidas.</p>
+      </ol>`}
+      <p class="small muted" style="margin:6px 0 0">Para mudar: Mais › Configurações › Dívidas.</p>
     </section>
       </div>
       <div class="o5">
     <h2 class="sec-t">Todas as dívidas</h2>
     <section class="card"><ul class="lista">${S.dividas.map(d => `<li><span class="letra ${d.quitadaEm ? 'ok' : ''}">${d.quitadaEm ? ico('check') : esc(String(d.nome).replace(/^Dívida\s*/i, '').slice(0, 2) || '•')}</span>
-      <span class="tx"><b>${esc(d.nome)}</b><span>dia ${d.dia} · juros ${R(d.juros)} · ${d.quitadaEm ? 'quitada em ' + dataBRLonga(d.quitadaEm) : d.quitarEm ? 'quitar em ' + nomeMes(d.quitarEm) : 'sem data de quitação'}</span></span>
+      <span class="tx"><b>${esc(d.nome)}</b><span>dia ${d.dia} · juros ${R(d.juros)} · ${d.quitadaEm ? 'quitada em ' + dataBRLonga(d.quitadaEm) : mesQuitacao(d) ? 'quitar em ' + nomeMes(mesQuitacao(d)) : 'sem data de quitação'}</span></span>
       <span class="vl">${R(d.valor)}</span></li>`).join('')}</ul></section>
       </div>
      </div>
@@ -1153,12 +1209,13 @@ function telaCfgDividas() {
     titulo: 'Dívidas',
     html: `
     <section class="card"><div class="kv"><span class="muted">Total (valor cheio)</span><b id="tot-cfg">${R(soma(S.dividas, d => d.valor))}</b></div>
-    <p class="small muted" style="margin:4px 0 0">"Quitar em" define o mês do plano. "Dia da quitação" é opcional (ex.: K e L no dia 15).</p></section>
+    ${fNum('config.limiteDividas', S.config.limiteDividas, 'Quanto posso pagar de dívidas por mês (R$)')}
+    <p class="small muted" style="margin:4px 0 0">${modoLimite() ? `O app escolhe sozinho quais dívidas quitar em cada mês, sem passar desse valor (juros + quitações). Os juros de hoje somam ${R(soma(S.dividas.filter(d => !d.quitadaEm), d => d.juros))}: o limite precisa ser maior que isso. Deixe 0,00 para escolher os meses à mão.` : 'Com 0,00 você escolhe à mão o mês de quitar de cada dívida ("Quitar em"). Coloque um valor para o app montar o plano sozinho.'}</p></section>
     <section class="card">
     ${S.dividas.map((d, i) => `<div class="cfg-item stack">
       <div class="fgrid">${fTxt(`dividas.${i}.nome`, d.nome, 'Nome')}${fInt(`dividas.${i}.dia`, d.dia, 'Dia de vencimento')}</div>
       <div class="fgrid">${fNum(`dividas.${i}.valor`, d.valor, 'Valor cheio (R$)')}${fNum(`dividas.${i}.juros`, d.juros, 'Juros/mês (R$)')}</div>
-      <div class="fgrid"><label class="fld">Quitar em<input class="in" type="month" data-bind="dividas.${i}.quitarEm" data-null="1" value="${esc(d.quitarEm || '')}"></label>${fInt(`dividas.${i}.diaQuitacao`, d.diaQuitacao, 'Dia da quitação')}</div>
+      ${modoLimite() ? `<p class="small muted" style="margin:0">Quitar em: <b>${d.quitadaEm ? 'já quitada' : mesQuitacao(d) ? nomeMesLongo(mesQuitacao(d)) : 'não cabe no limite'}</b> (automático pelo limite)</p>` : `<div class="fgrid"><label class="fld">Quitar em<input class="in" type="month" data-bind="dividas.${i}.quitarEm" data-null="1" value="${esc(d.quitarEm || '')}"></label>${fInt(`dividas.${i}.diaQuitacao`, d.diaQuitacao, 'Dia da quitação')}</div>`}
       ${fTxt(`dividas.${i}.obs`, d.obs || '', 'Observação')}
       <div class="rodape">
         <button class="link" data-a="juros-auto" data-i="${i}">Juros = ${numBR(S.config.taxaJuros)}% do valor</button>
