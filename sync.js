@@ -9,7 +9,7 @@ const SYNC_CFG = 'fin-sync';
 const SYNC_ARQ = 'financas-familia.sync.json';
 const SYNC_DESC = 'Finanças da Família: sincronização (criptografado)';
 const SYNC_ITER = 300000;
-const COLS = { c: 'categorias', e: 'entradas', d: 'dividas', l: 'lancamentos', k: 'cofrinhos' };
+const COLS = { c: 'categorias', e: 'entradas', d: 'dividas', l: 'lancamentos', k: 'cofrinhos', p: 'parcelas' };
 const CFG_LOCAL = ['ultimoBackup']; // não sincroniza
 
 let syncCfg = null;

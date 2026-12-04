@@ -558,3 +558,9 @@ main > * { min-width: 0; }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); }
 #form-cof:not(.despesa) .so-despesa, #form-cof.despesa .so-guardar { display: none; }
 .btn.pagar { background: var(--accent-soft); color: var(--accent); }
+
+/* contas parceladas */
+.par-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-top: 12px; }
+.par-grid > div { display: grid; gap: 1px; }
+.par-grid b { font-size: 16px; }
+.parc.feita { opacity: .75; }

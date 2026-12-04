@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.8.0';
+const VERSAO_APP = '1.9.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -85,6 +85,7 @@ function padrao() {
     entradas: [],
     dividas: [],
     cofrinhos: [],
+    parcelas: [],
     lancamentos: [] // {id, tipo: gasto|entrada|divida|reserva|ajuste, valor, data, cat, obs, ref}
   };
 }
@@ -96,6 +97,7 @@ function migrar(s) {
   s.config = { ...p.config, ...(s.config || {}), adega: { ...p.config.adega, ...((s.config || {}).adega || {}) } };
   for (const k of ['categorias', 'entradas', 'dividas', 'lancamentos']) if (!Array.isArray(s[k])) s[k] = p[k];
   if (!Array.isArray(s.cofrinhos)) s.cofrinhos = [];
+  if (!Array.isArray(s.parcelas)) s.parcelas = [];
   s.dividas.forEach(d => { d.jurosPagos = d.jurosPagos || {}; });
   const FIXAS = ['cuidadora', 'energia', 'agua', 'celular'];
   s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
@@ -329,7 +331,8 @@ function sobraPlanoMes(m) {
   if (fixo > 0) return fixo;
   const ents = soma(entradasDoMes(m), valorPrevisto);
   const cof = typeof cofMensal === 'function' ? cofMensal(m) : 0;
-  return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor) - cof));
+  const par = typeof parcelasValorMes === 'function' ? parcelasValorMes(m) : 0;
+  return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor) - cof - par));
 }
 // Divide a sobra conforme a fase: até a meta 1 tudo vai para a reserva; depois,
 // investimento mensal + folga no caixa + o resto completa a meta 2 (e depois vai para investir).
@@ -397,8 +400,10 @@ function sobraPrevista(m) {
   for (const c of S.categorias) gastosRest += Math.max(0, limiteEfetivo(c, m) - gastoCat(c.id, m));
   const plano = planoMes(m);
   const divPend = soma(plano.filter(i => !i.feito), i => i.valor);
-  const planejada = r2(soma(ents, valorPrevisto) - soma(S.categorias, c => c.limite) - soma(plano, i => i.valor));
-  return { sobra: r2(cx + aReceber - gastosRest - divPend), cx, aReceber, gastosRest: r2(gastosRest), divPend, planejada };
+  const parPend = typeof parcelasPendMes === 'function' ? parcelasPendMes(m) : 0;
+  const parTot = typeof parcelasValorMes === 'function' ? parcelasValorMes(m) : 0;
+  const planejada = r2(soma(ents, valorPrevisto) - soma(S.categorias, c => c.limite) - soma(plano, i => i.valor) - parTot);
+  return { sobra: r2(cx + aReceber - gastosRest - divPend - parPend), cx, aReceber, gastosRest: r2(gastosRest), divPend, parPend, planejada };
 }
 
 /* ---------- próximos compromissos ---------- */
@@ -431,6 +436,10 @@ function proximos(dias = 7) {
     for (const x of entradasDoMes(m)) {
       if (!x.lanc && x.data >= t && x.data <= fim) out.push({ data: x.data, tipo: 'receber', ic: '💵', valor: x.e.valor, titulo: `${x.e.incerta ? 'Talvez receber' : 'Receber'}: ${x.e.nome}`, id: x.e.id, mes: m, incerta: !!x.e.incerta });
     }
+  }
+  if (typeof parcelasDoMes === 'function') for (const m of meses) for (const x of parcelasDoMes(m)) {
+    if (x.lanc || x.data > fim || (x.data < t && m !== atual)) continue;
+    out.push({ data: x.data, tipo: 'parcela', vencido: x.data < t, ic: x.p.icone || '🧾', valor: Number(x.p.valor), titulo: `${x.p.nome} (${x.k}/${x.p.total})`, id: x.p.id });
   }
   for (const c of S.cofrinhos || []) {
     if (c.tipo !== 'despesa' || c.pagoEm || !c.prazo || c.prazo > fim) continue;
@@ -548,10 +557,11 @@ function barraCat(c, m) {
     </span></button>`;
 }
 function itemProximo(p) {
-  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'cofre' ? '<span class="tag warn">cofrinho</span>' : p.tipo === 'receber' ? (p.incerta ? '<span class="tag warn">incerta</span>' : '<span class="tag green">entrada</span>') : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
+  const tag = p.vencido ? '<span class="tag red">vencido</span>' : p.tipo === 'cofre' ? '<span class="tag warn">cofrinho</span>' : p.tipo === 'parcela' ? '<span class="tag">parcela</span>' : p.tipo === 'receber' ? (p.incerta ? '<span class="tag warn">incerta</span>' : '<span class="tag green">entrada</span>') : p.tipo === 'separar' ? '<span class="tag warn">separar</span>' : '';
   let attrs = '';
   if (p.tipo === 'divida') attrs = `data-a="ir-divida" data-mes="${p.mes}"`;
   else if (p.tipo === 'cofre') attrs = `data-a="cof-pagar" data-id="${esc(p.id)}"`;
+  else if (p.tipo === 'parcela') attrs = `data-a="ir" data-r="contas"`;
   else if (p.tipo === 'conta') attrs = `data-a="novo-gasto" data-cat="${esc(p.cat)}"`;
   else if (p.tipo === 'receber') attrs = `data-a="nova-entrada"`;
   else attrs = `data-a="ir" data-r="adega"`;
@@ -562,11 +572,12 @@ function itemProximo(p) {
 
 function cardContasFixas(m) {
   const cs = contasFixasDoMes(m);
-  if (!cs.length) return '';
-  const tot = soma(cs, x => x.c.limite), pago = soma(cs.filter(x => x.lanc), x => x.lanc.valor);
-  const pend = cs.filter(x => !x.lanc).length;
+  const ps = typeof parcelasDoMes === 'function' ? parcelasDoMes(m) : [];
+  if (!cs.length && !ps.length) return '';
+  const tot = soma(cs, x => x.c.limite) + soma(ps, x => Number(x.p.valor)), pago = soma(cs.filter(x => x.lanc), x => x.lanc.valor) + soma(ps.filter(x => x.lanc), x => x.lanc.valor);
+  const pend = cs.filter(x => !x.lanc).length + ps.filter(x => !x.lanc).length;
   return `<section class="card">
-    <div class="card-head"><h2>Contas fixas</h2><span class="tag ${pend ? 'warn' : 'green'}">${pend ? `${pend} a pagar` : 'todas pagas'}</span></div>
+    <div class="card-head"><h2>${ps.length ? 'Contas do mês' : 'Contas fixas'}</h2><span class="tag ${pend ? 'warn' : 'green'}">${pend ? `${pend} a pagar` : 'todas pagas'}</span></div>
     <div class="bar"><i style="width:${tot > 0 ? Math.min(100, pago / tot * 100).toFixed(1) : 0}%"></i></div>
     <p class="small muted" style="margin:6px 0 4px">${R(pago)} pagos de ${R(tot)}</p>
     <ul class="lista">${cs.map(x => `<li>
@@ -575,7 +586,12 @@ function cardContasFixas(m) {
       ${x.lanc
         ? `<span class="pago">${ico('check')}${R(x.lanc.valor)}</span>`
         : `<button class="pill" data-a="conta-paguei" data-id="${esc(x.c.id)}">Paguei<b>${R(x.c.limite)}</b></button>`}
+    </li>`).join('')}${ps.map(x => `<li>
+      ${tile(esc(x.p.icone || '🧾'), 'par' + x.p.id)}
+      <span class="tx"><b>${esc(x.p.nome)} <span class="muted">${x.k}/${x.p.total}</span></b><span>${x.lanc ? `pago ${dataBR(x.lanc.data)} · <button class="link inline" data-a="conta-desfazer" data-id="${x.lanc.id}">desfazer</button>` : `vence ${quando(x.data)} · <button class="link inline" data-a="par-outro" data-id="${esc(x.p.id)}">outro valor</button>`}</span></span>
+      ${x.lanc ? `<span class="pago">${ico('check')}${R(x.lanc.valor)}</span>` : `<button class="pill" data-a="par-paguei" data-id="${esc(x.p.id)}">Paguei<b>${R(x.p.valor)}</b></button>`}
     </li>`).join('')}</ul>
+    <a class="link" href="#contas" style="display:inline-block;margin-top:6px">Ver e adicionar contas ›</a>
   </section>`;
 }
 
@@ -635,6 +651,7 @@ function telaInicio() {
       <div class="kv"><span class="muted">+ Ainda a receber</span><b class="num pos">${R(sp.aReceber)}</b></div>
       <div class="kv"><span class="muted">− Gastos previstos</span><b class="num">${R(sp.gastosRest)}</b></div>
       <div class="kv"><span class="muted">− Dívidas do mês</span><b class="num">${R(sp.divPend)}</b></div>
+      ${sp.parPend ? `<div class="kv"><span class="muted">− Parcelas do mês</span><b class="num">${R(sp.parPend)}</b></div>` : ''}
       <div class="kv total"><span>Sobra prevista</span><b class="num ${sp.sobra < 0 ? 'neg' : 'pos'}">${R(sp.sobra)}</b></div>
     </section>
       </div>
@@ -914,6 +931,7 @@ function telaMais() {
     titulo: 'Mais',
     html: `<ul class="menu card">
       ${item('reserva', 'cofre', 'Reserva', `${R(reservaTotal())} de ${R(S.config.metaReserva)}`)}
+      ${item('contas', 'cartao', 'Contas fixas e parceladas', typeof parcelasValorMes === 'function' ? `${R(soma(S.categorias.filter(c => c.fixa), c => c.limite) + parcelasValorMes(mesDe(hoje())))} neste mês` : '')}
       ${item('cofrinhos', 'guardar', 'Cofrinhos', typeof cofTotal === 'function' ? `${R(cofTotal())} guardado` : '')}
       ${item('historico', 'grafico', 'Histórico mensal', 'Entradas, gastos e lançamentos')}
       ${item('lembretes', 'sino', 'Lembretes', 'Vencimentos e dias de separar')}
@@ -1283,7 +1301,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- teclado numérico ---------- */
 let KP = null;
-const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', cdep: 'Guardar no cofrinho', cret: 'Tirar do cofrinho', cpag: 'Pagar despesa', fixa: 'Valor recebido', conta: 'Valor pago' };
+const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', cdep: 'Guardar no cofrinho', cret: 'Tirar do cofrinho', cpag: 'Pagar despesa', parc: 'Pagar parcela', fixa: 'Valor recebido', conta: 'Valor pago' };
 function abrirKeypad(opts) {
   KP = { cent: 0, modo: 'gasto', cat: null, ...opts };
   let acao;
@@ -1293,7 +1311,7 @@ function abrirKeypad(opts) {
       <div class="catgrid ${KP.cat ? 'one' : ''}">${lista.map(c => `<button class="catbtn" data-a="kp-salvar" data-cat="${esc(c.id)}"><span>${esc(c.icone)}</span>${KP.cat ? 'Salvar em ' : ''}${esc(c.nome)}</button>`).join('')}</div>
       ${KP.cat ? '<button class="link full" data-a="kp-todas" style="width:100%;margin:-6px 0 6px">Escolher outra categoria</button>' : ''}`;
   } else {
-    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'cdep' ? 'Guardar' : KP.modo === 'cret' ? 'Tirar' : KP.modo === 'cpag' ? 'Lançar despesa paga' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
+    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'cdep' ? 'Guardar' : KP.modo === 'cret' ? 'Tirar' : KP.modo === 'cpag' ? 'Lançar despesa paga' : KP.modo === 'parc' ? 'Salvar parcela paga' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
   const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : KP.cat === 'outros' ? 'O que foi? (obrigatório)' : 'Descrição (opcional)';
   abrirSheet(`
@@ -1348,6 +1366,7 @@ function salvarKP(cat) {
   else if (k.modo === 'idep') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor, data, obs }); msg = `${R(valor)} investido`; }
   else if (k.modo === 'cdep') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor, data, obs }); msg = `${R(valor)} guardado no cofrinho`; }
   else if (k.modo === 'cret') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor: -valor, data, obs }); msg = `${R(valor)} tirado do cofrinho`; }
+  else if (k.modo === 'parc') { const p = parPorId(k.parcela); l = pagarParcela(p, valor, data); if (!l) return; msg = `${p.nome}: parcela ${l.ref.n}/${p.total} paga`; }
   else if (k.modo === 'cpag') {
     const c = cofPorId(k.cofre), usar = Math.min(Math.max(0, cofInfo(c).saldo), valor);
     l = addLanc({ tipo: 'gasto', valor, data, cat: 'outros', obs: obs || c.nome, ref: { cofre: c.id } });
@@ -1660,6 +1679,7 @@ function baixarICS() {
       evs.push({ data: i.data, titulo: `${i.acao === 'quitar' ? 'QUITAR' : 'Juros'} ${i.d.nome} – ${R(i.valor)}`, desc: i.acao === 'quitar' ? 'Quitação pelo valor cheio (no lugar dos juros).' : 'Pagar só os juros.' });
     }
     for (const c of S.categorias) if (c.dia) { const d = dataNoMes(m, c.dia); if (d >= t) evs.push({ data: d, titulo: `${c.nome} – ${R(c.limite)}`, desc: 'Vencimento' }); }
+    if (typeof parcelasDoMes === 'function') for (const x of parcelasDoMes(m)) if (!x.lanc && x.data >= t) evs.push({ data: x.data, titulo: `${x.p.nome} ${x.k}/${x.p.total} – ${R(x.p.valor)}`, desc: 'Parcela' });
     if (k === 0) for (const c of S.cofrinhos || []) if (c.tipo === 'despesa' && !c.pagoEm && c.prazo && c.prazo >= t) evs.push({ data: c.prazo, titulo: `Pagar ${c.nome} – ${R(c.meta)}`, desc: 'Despesa do cofrinho' });
     const a = S.config.adega;
     for (const [dia, v] of [[a.dia1, a.env1], [a.dia2, a.env2]]) { const d = dataNoMes(m, dia); if (d >= t) evs.push({ data: d, titulo: `Separar dinheiro – envelope adega ${R(v)}`, desc: 'Dia de separar o dinheiro do envelope da adega e das contas.' }); }

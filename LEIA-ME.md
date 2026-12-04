@@ -113,6 +113,7 @@ financas-familia/
 ├── index.html            estrutura da página
 ├── styles.css            visual (tema claro e escuro automático)
 ├── app.js                toda a lógica e os dados iniciais (função padrao())
+├── contas.js             contas fixas e contas parceladas
 ├── cofrinhos.js          cofrinhos (livres e obrigatórios com meta e data)
 ├── sync.js               sincronização criptografada entre aparelhos (gist do GitHub)
 ├── sw.js                 funcionamento offline e lembretes em segundo plano
