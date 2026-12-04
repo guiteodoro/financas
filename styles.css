@@ -535,3 +535,18 @@ main > * { min-width: 0; }
 .passos, .explica-l { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 6px; }
 .in.erro { border-color: var(--danger); outline: 2px solid var(--danger); background: var(--card); }
 .in.erro::placeholder { color: var(--danger); }
+
+/* cofrinhos */
+.cof-top { display: flex; align-items: center; gap: 12px; }
+.cof-tx { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cof-tx b { font-size: 17px; }
+.cof-tx .small { flex-basis: 100%; }
+.cof-valor { margin: 12px 0 8px; }
+.cof-valor b { font-size: 26px; font-weight: 700; }
+.cof.obrig { border-left: 4px solid var(--warn, #c98a14); }
+.cof-mes { margin: 10px 0 0; font-size: 15px; }
+.cof-ini { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; text-decoration: none; color: inherit; }
+.cof-ini .mini-top { display: flex; align-items: center; gap: 12px; }
+.hero-cof { display: grid; gap: 2px; }
+.cof-nome { grid-template-columns: 80px 1fr; }
+.hero-cof .kv b { white-space: nowrap; }

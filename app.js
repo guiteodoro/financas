@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.6.1';
+const VERSAO_APP = '1.7.0';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -84,6 +84,7 @@ function padrao() {
     ],
     entradas: [],
     dividas: [],
+    cofrinhos: [],
     lancamentos: [] // {id, tipo: gasto|entrada|divida|reserva|ajuste, valor, data, cat, obs, ref}
   };
 }
@@ -94,6 +95,7 @@ function migrar(s) {
   if (!s || typeof s !== 'object') return p;
   s.config = { ...p.config, ...(s.config || {}), adega: { ...p.config.adega, ...((s.config || {}).adega || {}) } };
   for (const k of ['categorias', 'entradas', 'dividas', 'lancamentos']) if (!Array.isArray(s[k])) s[k] = p[k];
+  if (!Array.isArray(s.cofrinhos)) s.cofrinhos = [];
   s.dividas.forEach(d => { d.jurosPagos = d.jurosPagos || {}; });
   const FIXAS = ['cuidadora', 'energia', 'agua', 'celular'];
   s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
@@ -194,7 +196,7 @@ function caixa() {
   return r2(c);
 }
 const ehInv = l => l.tipo === 'reserva' && l.pote === 'inv';
-const ehRes = l => l.tipo === 'reserva' && l.pote !== 'inv';
+const ehRes = l => l.tipo === 'reserva' && l.pote !== 'inv' && l.pote !== 'cof';
 const reservaTotal = () => r2((Number(S.config.reservaInicial) || 0) + soma(L().filter(ehRes), l => l.valor));
 const investTotal = () => soma(L().filter(ehInv), l => l.valor);
 const gastoCat = (cat, m) => soma(L().filter(l => l.tipo === 'gasto' && l.cat === cat && noMes(l, m)), l => l.valor);
@@ -326,7 +328,8 @@ function sobraPlanoMes(m) {
   const fixo = Number(S.config.guardarMensal) || 0;
   if (fixo > 0) return fixo;
   const ents = soma(entradasDoMes(m), valorPrevisto);
-  return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor)));
+  const cof = typeof cofMensal === 'function' ? cofMensal(m) : 0;
+  return Math.max(0, r2(ents - soma(S.categorias, c => c.limite) - soma(planoMes(m), i => i.valor) - cof));
 }
 // Divide a sobra conforme a fase: até a meta 1 tudo vai para a reserva; depois,
 // investimento mensal + folga no caixa + o resto completa a meta 2 (e depois vai para investir).
@@ -653,6 +656,7 @@ function telaInicio() {
         <span class="small muted">mês: ${R(guardadoNoMes(m))} de ${R(metaDoMes(m).reserva)}</span>
       </a>
     </div>
+    ${typeof blocoCofrinhosInicio === 'function' ? blocoCofrinhosInicio() : ''}
       </div>
      </div>
     </div>
@@ -899,6 +903,7 @@ function telaMais() {
     titulo: 'Mais',
     html: `<ul class="menu card">
       ${item('reserva', 'cofre', 'Reserva', `${R(reservaTotal())} de ${R(S.config.metaReserva)}`)}
+      ${item('cofrinhos', 'guardar', 'Cofrinhos', typeof cofTotal === 'function' ? `${R(cofTotal())} guardado` : '')}
       ${item('historico', 'grafico', 'Histórico mensal', 'Entradas, gastos e lançamentos')}
       ${item('lembretes', 'sino', 'Lembretes', 'Vencimentos e dias de separar')}
     </ul>
@@ -922,7 +927,7 @@ function telaReserva() {
   const pg = planoGuardar(), fases = fasesPlano(pg);
   const inv = investTotal(), temInv = inv > 0 || Number(S.config.investirMensal) > 0;
   const vb = catPorId('viverbem');
-  const movs = L().filter(l => l.tipo === 'reserva').sort((a, b) => b.data.localeCompare(a.data));
+  const movs = L().filter(l => l.tipo === 'reserva' && l.pote !== 'cof').sort((a, b) => b.data.localeCompare(a.data));
   return {
     titulo: 'Reserva',
     html: `
@@ -994,6 +999,7 @@ function itemLanc(l) {
     const t = TIPO_INFO[l.tipo]; ic = t.ic;
     if (l.tipo === 'entrada') { titulo = l.obs || 'Entrada'; sinal = '+'; cls = 'pos'; }
     else if (l.tipo === 'divida') { titulo = l.obs || 'Pagamento de dívida'; sinal = '−'; }
+    else if (l.tipo === 'reserva' && l.pote === 'cof') { const cf = typeof cofPorId === 'function' && cofPorId(l.cofre); titulo = `${l.valor >= 0 ? 'Guardado em' : 'Tirado de'} ${cf ? cf.nome : 'cofrinho'}`; ic = cf ? cf.icone : '🐷'; sinal = l.valor >= 0 ? '' : '−'; cls = l.valor >= 0 ? 'pos' : ''; }
     else if (l.tipo === 'reserva') { titulo = l.pote === 'inv' ? (l.valor >= 0 ? 'Investimento' : 'Resgate de investimento') : l.valor >= 0 ? 'Depósito na reserva' : 'Retirada da reserva'; ic = l.pote === 'inv' ? '📈' : ic; sinal = l.valor >= 0 ? '' : '−'; cls = l.valor >= 0 ? 'pos' : ''; }
     else { titulo = 'Ajuste de caixa'; sinal = l.valor >= 0 ? '+' : '−'; }
   }
@@ -1266,7 +1272,7 @@ document.addEventListener('keydown', e => {
 
 /* ---------- teclado numérico ---------- */
 let KP = null;
-const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', fixa: 'Valor recebido', conta: 'Valor pago' };
+const TITULOS_KP = { gasto: 'Novo gasto', livre: 'Outra entrada', dep: 'Depositar na reserva', ret: 'Retirar da reserva', idep: 'Investir', iret: 'Resgatar investimento', cdep: 'Guardar no cofrinho', cret: 'Tirar do cofrinho', fixa: 'Valor recebido', conta: 'Valor pago' };
 function abrirKeypad(opts) {
   KP = { cent: 0, modo: 'gasto', cat: null, ...opts };
   let acao;
@@ -1276,7 +1282,7 @@ function abrirKeypad(opts) {
       <div class="catgrid ${KP.cat ? 'one' : ''}">${lista.map(c => `<button class="catbtn" data-a="kp-salvar" data-cat="${esc(c.id)}"><span>${esc(c.icone)}</span>${KP.cat ? 'Salvar em ' : ''}${esc(c.nome)}</button>`).join('')}</div>
       ${KP.cat ? '<button class="link full" data-a="kp-todas" style="width:100%;margin:-6px 0 6px">Escolher outra categoria</button>' : ''}`;
   } else {
-    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
+    acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'cdep' ? 'Guardar' : KP.modo === 'cret' ? 'Tirar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
   const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : KP.cat === 'outros' ? 'O que foi? (obrigatório)' : 'Descrição (opcional)';
   abrirSheet(`
@@ -1329,6 +1335,8 @@ function salvarKP(cat) {
   else if (k.modo === 'dep') { l = addLanc({ tipo: 'reserva', valor, data, obs }); msg = `${R(valor)} guardado na reserva`; }
   else if (k.modo === 'ret') { l = addLanc({ tipo: 'reserva', valor: -valor, data, obs }); msg = `${R(valor)} retirado da reserva`; }
   else if (k.modo === 'idep') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor, data, obs }); msg = `${R(valor)} investido`; }
+  else if (k.modo === 'cdep') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor, data, obs }); msg = `${R(valor)} guardado no cofrinho`; }
+  else if (k.modo === 'cret') { l = addLanc({ tipo: 'reserva', pote: 'cof', cofre: k.cofre, valor: -valor, data, obs }); msg = `${R(valor)} tirado do cofrinho`; }
   else if (k.modo === 'iret') { l = addLanc({ tipo: 'reserva', pote: 'inv', valor: -valor, data, obs }); msg = `${R(valor)} resgatado`; }
   else if (k.modo === 'conta') { const c = catPorId(k.cat); l = addLanc({ tipo: 'gasto', valor, data, cat: k.cat, obs: obs || 'Conta fixa', ref: { conta: k.cat, mes: k.mes } }); msg = `${c ? c.nome : 'Conta'} paga: ${R(valor)}`; }
   else if (k.modo === 'fixa') { const e = S.entradas.find(x => x.id === k.entrada); l = addLanc({ tipo: 'entrada', valor, data, obs: e ? e.nome : 'Entrada', ref: { entrada: k.entrada, mes: k.mes } }); msg = `Recebido ${R(valor)}`; }
