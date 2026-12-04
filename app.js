@@ -4,7 +4,7 @@
  * Todos os dados ficam somente neste aparelho (localStorage + cópia no IndexedDB).
  */
 const KEY = 'financas-familia-v1';
-const VERSAO_APP = '1.6.0';
+const VERSAO_APP = '1.6.1';
 
 /* ================= utilidades ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -79,7 +79,8 @@ function padrao() {
       cat('energia', 'Energia', '💡'),
       cat('agua', 'Água', '🚰'),
       cat('celular', 'Celular e internet', '📱'),
-      cat('farmacia', 'Farmácia', '💊')
+      cat('farmacia', 'Farmácia', '💊'),
+      { id: 'outros', nome: 'Outros', icone: '📦', limite: 0, dia: null, acumula: false, fixa: false, obs: 'Gastos avulsos: a descrição é obrigatória' }
     ],
     entradas: [],
     dividas: [],
@@ -96,6 +97,7 @@ function migrar(s) {
   s.dividas.forEach(d => { d.jurosPagos = d.jurosPagos || {}; });
   const FIXAS = ['cuidadora', 'energia', 'agua', 'celular'];
   s.categorias.forEach(c => { if (c.fixa === undefined) c.fixa = FIXAS.includes(c.id); });
+  if (!s.categorias.some(c => c.id === 'outros')) s.categorias.push({ id: 'outros', nome: 'Outros', icone: '📦', limite: 0, dia: null, acumula: false, fixa: false, obs: 'Gastos avulsos: a descrição é obrigatória' });
   // entradas extras de um mês só (ex.: vendas) não são garantidas: só contam quando recebidas
   s.entradas.forEach(e => { if (e.incerta === undefined) e.incerta = !!e.mes; });
   aplicarPlanoAcelerado(s);
@@ -518,16 +520,17 @@ function dataChip(s) {
 function barraCat(c, m) {
   const lim = limiteEfetivo(c, m), g = gastoCat(c.id, m);
   const p = lim > 0 ? g / lim : (g > 0 ? 1 : 0);
-  const cls = p > 1 ? 'over' : p >= S.config.alertaPct / 100 ? 'alert' : '';
+  const cls = lim <= 0 ? '' : p > 1 ? 'over' : p >= S.config.alertaPct / 100 ? 'alert' : '';
   let nota;
-  if (p > 1) nota = `passou ${R(g - lim)}`;
+  if (lim <= 0) nota = c.id === 'outros' ? 'gastos avulsos, sem limite' : 'sem limite definido';
+  else if (p > 1) nota = `passou ${R(g - lim)}`;
   else if (c.acumula) nota = `guardado ${R(lim - g)}`;
   else nota = `resta ${R(lim - g)}`;
   return `<button class="cat ${cls}" data-a="novo-gasto" data-cat="${esc(c.id)}" aria-label="Lançar gasto em ${esc(c.nome)}">
     ${tile(esc(c.icone), c.id)}
     <span class="cat-mid">
       <span class="cat-l1"><b>${esc(c.nome)}</b><span class="num"><b>${R(g)}</b><small> / ${R(lim)}</small></span></span>
-      <span class="bar"><i style="width:${Math.min(100, p * 100).toFixed(1)}%"></i></span>
+      <span class="bar"><i style="width:${lim > 0 ? Math.min(100, p * 100).toFixed(1) : 0}%"></i></span>
       <small class="cat-nota">${nota}${cls ? ` · ${pctTxt(p)}` : ''}</small>
     </span></button>`;
 }
@@ -986,7 +989,7 @@ const TIPO_INFO = {
 };
 function itemLanc(l) {
   let ic, titulo, sinal, cls = '';
-  if (l.tipo === 'gasto') { const c = catPorId(l.cat); ic = c ? c.icone : '•'; titulo = c ? c.nome : 'Sem categoria'; sinal = '−'; }
+  if (l.tipo === 'gasto') { const c = catPorId(l.cat); ic = c ? c.icone : '•'; titulo = c ? (c.id === 'outros' && l.obs ? l.obs : c.nome) : 'Sem categoria'; sinal = '−'; }
   else {
     const t = TIPO_INFO[l.tipo]; ic = t.ic;
     if (l.tipo === 'entrada') { titulo = l.obs || 'Entrada'; sinal = '+'; cls = 'pos'; }
@@ -1275,13 +1278,13 @@ function abrirKeypad(opts) {
   } else {
     acao = `<button class="btn big primary full" data-a="kp-salvar" style="margin-bottom:12px">${KP.modo === 'dep' ? 'Depositar' : KP.modo === 'ret' ? 'Retirar' : KP.modo === 'idep' ? 'Investir' : KP.modo === 'iret' ? 'Resgatar' : KP.modo === 'conta' ? 'Salvar pagamento' : 'Salvar entrada'}</button>`;
   }
-  const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : 'Observação (opcional)';
+  const obsPh = KP.modo === 'livre' ? 'De onde veio? (ex.: venda, bico)' : KP.cat === 'outros' ? 'O que foi? (obrigatório)' : 'Descrição (opcional)';
   abrirSheet(`
     <div class="kp-top"><div class="sheet-head"><h2>${KP.titulo || TITULOS_KP[KP.modo]}</h2><button class="x" data-a="fechar" aria-label="Fechar">✕</button></div>
     <div class="kp-valor num" id="kp-valor" aria-live="polite"></div></div>
     <div class="kp-meta">
       <input type="date" class="in" id="kp-data" aria-label="Data" value="${KP.data || hoje()}">
-      <input class="in" id="kp-obs" placeholder="${obsPh}" aria-label="Observação" value="${esc(KP.obs || '')}" autocomplete="off">
+      <input class="in" id="kp-obs" oninput="this.classList.remove('erro')" placeholder="${obsPh}" aria-label="Observação" value="${esc(KP.obs || '')}" autocomplete="off">
     </div>
     ${acao}
     <div class="keypad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0'].map(k => `<button data-a="kp" data-k="${k}">${k}</button>`).join('')}<button data-a="kp" data-k="del" aria-label="Apagar">⌫</button></div>
@@ -1306,13 +1309,19 @@ function salvarKP(cat) {
   const obs = $('#kp-obs').value.trim();
   const k = KP;
   let l, msg;
+  if (k.modo === 'gasto' && cat === 'outros' && !obs) {
+    const o = $('#kp-obs'); o.classList.add('erro'); o.placeholder = 'O que foi? (obrigatório)'; o.focus({ preventScroll: true }); o.scrollIntoView({ block: 'center' });
+    toast('Em "Outros", escreva o que foi no campo de descrição');
+    return;
+  }
   if (k.modo === 'gasto') {
     const c = catPorId(cat);
     l = addLanc({ tipo: 'gasto', valor, data, cat, obs });
     msg = `${R(valor)} em ${c ? c.nome : 'gasto'}`;
     if (c) {
       const m = mesDe(data), lim = limiteEfetivo(c, m), g = gastoCat(c.id, m);
-      if (g > lim) msg += ' — passou do limite!';
+      if (lim <= 0) { }
+      else if (g > lim) msg += ' — passou do limite!';
       else if (lim > 0 && g / lim >= S.config.alertaPct / 100) msg += ` — ${Math.round(g / lim * 100)}% do limite`;
       if (c.id === 'adega' && data === hoje()) { const a = adegaInfo(); if (a.restaHoje < 0) msg += ' — passou do limite de hoje'; }
     }
